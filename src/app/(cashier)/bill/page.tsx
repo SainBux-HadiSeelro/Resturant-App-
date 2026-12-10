@@ -32,10 +32,10 @@ function BillScreen() {
   const id = params.get("id");
   const { order, loaded } = useOrder(id);
   const profile = useProfile();
-  const [justPaid, setJustPaid] = useState<Order | null>(null);
+  const [justPaid, setJustPaid] = useState<{ order: Order; print: boolean } | null>(null);
 
   if (!profile) return null;
-  if (justPaid) return <JustPaidScreen paid={justPaid} />;
+  if (justPaid) return <JustPaidScreen paid={justPaid.order} autoPrint={justPaid.print} />;
   if (!id || (loaded && !order)) {
     return (
       <div className="p-8 text-center text-stone-500">
@@ -107,7 +107,7 @@ function PaidScreen({ order: initial }: { order: Order }) {
 
 type Row = { method: PayMethod; amount: string };
 
-function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void }) {
+function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order; print: boolean }) => void }) {
   const profile = useProfile()!;
   const { settings } = useSettings();
   const [discMode, setDiscMode] = useState<"rs" | "pct">("rs");
@@ -144,8 +144,9 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
     setRow(i, { amount: String(Math.max(0, calc.due - others)) });
   }
 
-  function attemptPay() {
+  function attemptPay(print: boolean) {
     if (!canPay) return;
+    setPrintReceipt(print);
     if (calc.finalDiscount > 0 && calc.overLimit && !can(profile, "discountNoLimit")) {
       setPinOpen(true);
       return;
@@ -153,6 +154,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
     doPay();
   }
 
+  const [printReceipt, setPrintReceipt] = useState(true);
   async function doPay(pin?: string): Promise<string | null> {
     setBusy(true);
     const r = await call(() =>
@@ -170,7 +172,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
       return r.error;
     }
     setPinOpen(false);
-    onPaid(r.data);
+    onPaid({ order: r.data, print: printReceipt });
     return null;
   }
 
@@ -272,15 +274,26 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
               <p className="text-sm text-amber-700">Discount is above the limit: the owner&apos;s PIN will be required.</p>
             )}
 
-            <Button size="lg" className="w-full" disabled={!canPay || calc.sum === 0 && calc.due > 0} onClick={attemptPay}>
-              <Printer className="h-5 w-5" /> Paid + Print
-            </Button>
+            {order.billPrintedAt && (
+              <p className="rounded-lg bg-sky-50 p-2 text-sm text-sky-900">
+                Bill {order.billNo} was already given to the customer
+                {order.billPrintedTotal !== subtotal ? ` (it showed ${rs(order.billPrintedTotal ?? 0)}; items changed since)` : ""}.
+              </p>
+            )}
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <Button size="lg" disabled={!canPay || (calc.sum === 0 && calc.due > 0)} onClick={() => attemptPay(true)}>
+                <Printer className="h-5 w-5" /> Paid + Print receipt
+              </Button>
+              <Button size="lg" variant="outline" disabled={!canPay || (calc.sum === 0 && calc.due > 0)} onClick={() => attemptPay(false)} title="Mark paid without printing">
+                Paid only
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
       <div className="hidden md:block">
         <p className="mb-2 text-center text-xs text-stone-500">Receipt preview</p>
-        <Receipt order={{ ...preview, billNo: "—" }} settings={settings} />
+        <Receipt order={{ ...preview, billNo: order.billNo ?? "—" }} settings={settings} preview />
       </div>
       <PinDialog
         open={pinOpen}
@@ -293,21 +306,22 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
 }
 
 /** Paid hote hi print (kiosk-printing me bina popup), phir wapis tables/takeaway */
-function JustPaidScreen({ paid }: { paid: Order }) {
+function JustPaidScreen({ paid, autoPrint }: { paid: Order; autoPrint: boolean }) {
   const router = useRouter();
   const { settings } = useSettings();
   const backHref = paid.type === "takeaway" ? "/takeaway/" : "/tables/";
   useEffect(() => {
+    if (!autoPrint) return;
     const t = setTimeout(() => window.print(), 100);
     return () => clearTimeout(t);
-  }, []);
+  }, [autoPrint]);
   return (
     <div className="mx-auto max-w-md space-y-4 p-4 text-center">
       <p className="text-2xl font-semibold text-emerald-700">Bill {paid.billNo} paid</p>
       {paid.change > 0 && <p className="text-3xl font-bold">Change: {rs(paid.change)}</p>}
       <div className="flex justify-center gap-2">
         <Button variant="outline" onClick={() => window.print()}>
-          <Printer className="h-4 w-4" /> Reprint
+          <Printer className="h-4 w-4" /> {autoPrint ? "Reprint" : "Print receipt"}
         </Button>
         <Button size="lg" onClick={() => router.push(backHref)}>
           OK, next order

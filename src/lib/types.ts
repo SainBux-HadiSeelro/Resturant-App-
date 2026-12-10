@@ -87,6 +87,10 @@ export interface Payment {
 export interface Order {
   id: string;
   billNo: string | null;
+  /** When the unpaid bill was last printed for the customer (null = not printed yet) */
+  billPrintedAt: string | null;
+  /** Subtotal on that printed bill, to detect changes after printing */
+  billPrintedTotal: number | null;
   type: "dine_in" | "takeaway";
   table: number | null;
   tableName: string | null;

@@ -13,9 +13,11 @@ function Row({ l, r, b }: { l: string; r: string; b?: boolean }) {
 }
 
 /** 80mm thermal receipt. Print par sirf #receipt dikhta hai (globals.css). */
-export function Receipt({ order, settings }: { order: Order; settings: Settings }) {
+export function Receipt({ order, settings, preview }: { order: Order; settings: Settings; preview?: boolean }) {
   const width = settings.paperWidth === 58 ? "48mm" : "72mm";
   const when = new Date(order.closedAt ?? order.createdAt);
+  // Open order printed for the customer before payment: no payment lines
+  const unpaid = order.status === "open" && !preview;
   const cashPaid = order.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
   const hr = <div style={{ borderTop: "1px dashed #000", margin: "4px 0" }} />;
 
@@ -30,6 +32,7 @@ export function Receipt({ order, settings }: { order: Order; settings: Settings 
       <Row l={`Bill: ${order.billNo ?? "—"}`} r={order.type === "takeaway" ? "Takeaway" : `Table ${order.tableName ?? order.table}`} />
       <div>{fmtDateTime(when)}</div>
       {order.status === "void" && <div style={{ textAlign: "center", fontWeight: 700 }}>*** VOID ***</div>}
+      {unpaid && <div style={{ textAlign: "center", fontWeight: 700 }}>BILL (UNPAID)</div>}
       {hr}
       <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto auto", columnGap: 4 }}>
         <span style={{ fontWeight: 700 }}>Item</span>
@@ -55,6 +58,7 @@ export function Receipt({ order, settings }: { order: Order; settings: Settings 
         <Row l="TOTAL" r={`Rs ${num(order.total)}`} b />
       </div>
       {hr}
+      {unpaid && <div style={{ textAlign: "center" }}>Please pay at the counter</div>}
       {order.payments.map((p, i) => (
         <Row key={i} l={PAY_METHODS[p.method]} r={num(p.amount)} />
       ))}

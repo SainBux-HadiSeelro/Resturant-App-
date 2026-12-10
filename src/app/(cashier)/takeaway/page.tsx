@@ -23,7 +23,10 @@ export default function TakeawayPage() {
             <Link key={o.id} href={`/order/?id=${o.id}`}>
               <Card className="p-4 hover:border-orange-400">
                 <div className="flex justify-between">
-                  <span className="font-semibold">Takeaway #{i + 1}</span>
+                  <span className="font-semibold">
+                    Takeaway #{i + 1}
+                    {o.billPrintedAt && <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800">Bill {o.billNo}</span>}
+                  </span>
                   <span className="font-semibold text-orange-800">{rs(o.subtotal)}</span>
                 </div>
                 <p className="mt-1 truncate text-sm text-stone-500">{o.items.map((l) => `${l.qty}× ${l.name}`).join(", ") || "Empty"}</p>

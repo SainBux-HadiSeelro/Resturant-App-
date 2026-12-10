@@ -2,9 +2,10 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRightLeft, Receipt, XCircle } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Printer, Receipt, XCircle } from "lucide-react";
 import { useMenu, useOpenOrders, useOrder, useSettings } from "@/lib/hooks";
-import { cancelOrder, createOrder, moveOrderTable, setOrderItems } from "@/server/actions";
+import { cancelOrder, createOrder, moveOrderTable, printBill, setOrderItems } from "@/server/actions";
+import { Receipt as ReceiptView } from "@/components/Receipt";
 import { call } from "@/lib/hooks";
 import { showError } from "@/lib/toast";
 import { useProfile } from "@/components/AuthProvider";
@@ -12,7 +13,7 @@ import { MenuGrid } from "@/components/MenuGrid";
 import { OrderPanel } from "@/components/OrderPanel";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import type { MenuItem, OrderLine } from "@/lib/types";
+import type { MenuItem, Order, OrderLine } from "@/lib/types";
 
 export default function OrderPage() {
   return (
@@ -52,6 +53,25 @@ function OrderScreen() {
   const creating = useRef(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [printing, setPrinting] = useState<Order | null>(null);
+  const [printBusy, setPrintBusy] = useState(false);
+
+  // Step 1: unpaid bill for the customer's table. Waits for pending item edits first.
+  async function printCustomerBill() {
+    if (!orderId) return;
+    setPrintBusy(true);
+    await queue.current;
+    const id = orderId;
+    const r = await call(() => printBill(id));
+    setPrintBusy(false);
+    if (!r.ok) {
+      showError(r.error);
+      return;
+    }
+    setOrder(r.data);
+    setPrinting(r.data);
+    setTimeout(() => window.print(), 100);
+  }
 
   // Table par pehle se open order ho to wohi kholo
   useEffect(() => {
@@ -167,15 +187,31 @@ function OrderScreen() {
         <div className="min-h-0 flex-1">
           <OrderPanel lines={lines} onChange={change} readOnly={!editable} />
         </div>
-        <div className="mt-3 grid grid-cols-[auto_1fr] gap-2">
+        {order?.billPrintedAt && (
+          <p className={`mt-3 rounded-lg p-2 text-sm ${order.billPrintedTotal !== order.subtotal ? "bg-amber-50 text-amber-900" : "bg-sky-50 text-sky-900"}`}>
+            Bill {order.billNo} given to customer
+            {order.billPrintedTotal !== order.subtotal ? ". Items changed since: print the bill again." : "."}
+          </p>
+        )}
+        <div className="mt-3 grid grid-cols-[auto_1fr_1fr] gap-2">
           <Button variant="outline" size="lg" disabled={!order} onClick={() => setCancelOpen(true)} title="Cancel order">
             <XCircle className="h-5 w-5" />
           </Button>
+          <Button variant="outline" size="lg" disabled={!order || lines.length === 0 || printBusy} onClick={printCustomerBill} title="Print an unpaid bill for the customer">
+            <Printer className="h-5 w-5" /> {order?.billPrintedAt ? "Reprint bill" : "Print bill"}
+          </Button>
           <Button size="lg" disabled={!order || lines.length === 0} onClick={() => order && router.push(`/bill/?id=${order.id}`)}>
-            <Receipt className="h-5 w-5" /> Bill / Payment
+            <Receipt className="h-5 w-5" /> Payment
           </Button>
         </div>
       </aside>
+
+      {/* Off-screen on the monitor; the print stylesheet shows only #receipt */}
+      {printing && (
+        <div className="pointer-events-none fixed -left-[9999px] top-0 print:static print:left-0" aria-hidden>
+          <ReceiptView order={printing} settings={settings} />
+        </div>
+      )}
 
       <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} title="Move order to which table?">
         <div className="grid grid-cols-4 gap-2">

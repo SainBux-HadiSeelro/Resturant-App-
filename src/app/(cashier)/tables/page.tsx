@@ -44,6 +44,11 @@ export default function TablesPage() {
             >
               <span className="text-sm text-stone-500">Table</span>
               <span className="text-2xl font-bold">{t.name}</span>
+              {o?.billPrintedAt && (
+                <span className={cn("mt-1 w-fit rounded-full px-2 py-0.5 text-xs font-medium", o.billPrintedTotal !== o.subtotal ? "bg-amber-200 text-amber-900" : "bg-sky-100 text-sky-800")}>
+                  {o.billPrintedTotal !== o.subtotal ? "Bill changed" : "Bill given"}
+                </span>
+              )}
               {o ? (
                 <span className="mt-auto text-sm">
                   <span className="font-semibold text-orange-800">{rs(o.subtotal)}</span>

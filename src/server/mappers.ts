@@ -3,7 +3,8 @@ import { DEFAULT_SETTINGS, type Order, type Settings } from "@/lib/types";
 import { q } from "./db";
 
 export const ORDER_COLS = `id, bill_no, type, table_id, table_name, status, items, subtotal, discount, short_paid, total,
-  payments, received, change, created_at, closed_at, created_by, created_by_name, closed_by, void_reason, voided_at, voided_by`;
+  payments, received, change, created_at, closed_at, created_by, created_by_name, closed_by, void_reason, voided_at, voided_by,
+  bill_printed_at, bill_printed_total`;
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -12,6 +13,8 @@ export function toOrder(r: Row): Order {
   return {
     id: String(r.id),
     billNo: (r.bill_no as string) ?? null,
+    billPrintedAt: iso(r.bill_printed_at),
+    billPrintedTotal: r.bill_printed_total == null ? null : Number(r.bill_printed_total),
     type: r.type as Order["type"],
     table: (r.table_id as number) ?? null,
     tableName: (r.table_name as string) ?? null,

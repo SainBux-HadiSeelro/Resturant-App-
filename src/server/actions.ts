@@ -30,6 +30,16 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
 
 class UserError extends AuthError {}
 
+/** Bill number YYMMDD-001, restarting at 1 every day, created inside the caller's transaction. */
+async function nextBillNo(c: import("pg").PoolClient): Promise<string> {
+  const n = await c.query(
+    `INSERT INTO bill_counters(day, last) VALUES (to_char(now(), 'YYMMDD'), 1)
+     ON CONFLICT (day) DO UPDATE SET last = bill_counters.last + 1
+     RETURNING day, last`,
+  );
+  return `${n.rows[0].day}-${String(n.rows[0].last).padStart(3, "0")}`;
+}
+
 function cleanLines(items: OrderLine[]): OrderLine[] {
   return (items ?? [])
     .map((l) => ({
@@ -281,17 +291,36 @@ export async function payOrder(id: string, input: PayInput & { pin?: string }): 
         if (ok === "unset") throw new UserError("The owner has not set a PIN yet (Settings).");
         if (!ok) throw new UserError("Wrong PIN.");
       }
-      const n = await c.query(
-        `INSERT INTO bill_counters(day, last) VALUES (to_char(now(), 'YYMMDD'), 1)
-         ON CONFLICT (day) DO UPDATE SET last = bill_counters.last + 1
-         RETURNING day, last`,
-      );
-      const billNo = `${n.rows[0].day}-${String(n.rows[0].last).padStart(3, "0")}`;
+      // Same number as the unpaid bill the customer already has, if one was printed
+      const billNo = order.billNo ?? (await nextBillNo(c));
       const up = await c.query(
         `UPDATE orders SET status = 'paid', bill_no = $2, subtotal = $3, discount = $4, short_paid = $5, total = $6,
            payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10
          WHERE id = $1 RETURNING ${ORDER_COLS}`,
         [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid)],
+      );
+      return toOrder(up.rows[0]);
+    });
+  });
+}
+
+/**
+ * Step 1 of billing: print an unpaid bill for the customer's table. The order stays open
+ * (more items can still be added) and gets its bill number now; payment is recorded later.
+ */
+export async function printBill(id: string): Promise<Result<Order>> {
+  return run(async () => {
+    await requireUser();
+    return tx(async (c) => {
+      const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+      if (!r.rows[0]) throw new UserError("Order not found.");
+      const order = toOrder(r.rows[0]);
+      if (order.status !== "open") throw new UserError("This bill is already closed.");
+      if (order.items.length === 0) throw new UserError("The order has no items.");
+      const billNo = order.billNo ?? (await nextBillNo(c));
+      const up = await c.query(
+        `UPDATE orders SET bill_no = $2, bill_printed_at = now(), bill_printed_total = subtotal WHERE id = $1 RETURNING ${ORDER_COLS}`,
+        [id, billNo],
       );
       return toOrder(up.rows[0]);
     });
