@@ -92,7 +92,7 @@ export async function exportMenuPdf(opts: { restaurant: string; address?: string
     if (rows.length === 0) continue;
     autoTable(d, {
       startY: y,
-      head: [[c, "Price (Rs)"]],
+      head: [[c, { content: "Price (Rs)", styles: { halign: "right" } }]],
       body: rows.map((i) => [i.name, num(i.price)]),
       styles: { fontSize: 10 },
       headStyles: { fillColor: [234, 88, 12] },
