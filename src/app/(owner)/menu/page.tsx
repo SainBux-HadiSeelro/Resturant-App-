@@ -1,10 +1,9 @@
 "use client";
 import { useRef, useState } from "react";
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { Pencil, Plus, Trash2, Upload, Download } from "lucide-react";
-import { db } from "@/lib/firebase";
-import { trackWrite } from "@/lib/sync";
-import { useMenu } from "@/lib/hooks";
+import { saveMenu as saveMenuAction } from "@/server/actions";
+import { call, useMenu } from "@/lib/hooks";
+import { showError } from "@/lib/toast";
 import { rs, toRupees } from "@/lib/money";
 import { RequirePerm } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -14,9 +13,6 @@ import { Dialog } from "@/components/ui/dialog";
 import type { Menu, MenuItem } from "@/lib/types";
 import { cn } from "@/lib/cn";
 
-function saveMenu(m: Menu) {
-  trackWrite(setDoc(doc(db(), "menu", "main"), { categories: m.categories, items: m.items, updatedAt: serverTimestamp() }), "menu");
-}
 
 function slug(s: string) {
   return (
@@ -59,7 +55,17 @@ export default function MenuPage() {
 }
 
 function MenuEditor() {
-  const { menu, loaded } = useMenu();
+  const { menu, loaded, setMenu, refresh } = useMenu();
+  // Foran screen par badlo, phir server par save
+  function saveMenu(m: Menu) {
+    setMenu(m);
+    call(() => saveMenuAction(m)).then((r) => {
+      if (!r.ok) {
+        showError(r.error);
+        refresh();
+      }
+    });
+  }
   const [cat, setCat] = useState<string>("__all");
   const [editing, setEditing] = useState<MenuItem | null>(null);
   const [isNew, setIsNew] = useState(false);

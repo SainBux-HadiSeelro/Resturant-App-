@@ -1,10 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { sendPasswordResetEmail } from "firebase/auth";
-import { KeyRound, Pencil, UserPlus } from "lucide-react";
-import { auth, db } from "@/lib/firebase";
-import { createStaffUser, updateStaffUser } from "@/lib/users";
+import { useState } from "react";
+import { Pencil, UserPlus } from "lucide-react";
+import { createUser, listUsers, updateUser } from "@/server/actions";
+import { call, usePoll } from "@/lib/hooks";
 import { RequirePerm } from "@/components/AppShell";
 import { useProfile } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -26,22 +24,11 @@ const CASHIER_DEFAULT: Perms = {};
 
 function Users() {
   const me = useProfile();
-  const [users, setUsers] = useState<UserProfile[]>([]);
+  const { data, refresh } = usePoll(listUsers, "users", 15000);
+  const users = data ?? [];
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-
-  useEffect(
-    () =>
-      onSnapshot(collection(db(), "users"), (s) =>
-        setUsers(
-          s.docs
-            .map((d) => ({ uid: d.id, name: "", email: "", role: "cashier" as Role, active: true, perms: {}, ...d.data() }) as UserProfile)
-            .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "owner" ? -1 : 1)),
-        ),
-      ),
-    [],
-  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4">
@@ -64,7 +51,7 @@ function Users() {
                 <Badge className={u.role === "owner" ? "bg-orange-100 text-orange-800" : "bg-stone-100 text-stone-700"}>{u.role === "owner" ? "Maalik" : "Staff"}</Badge>
                 {!u.active && <Badge className="bg-red-100 text-red-800">Band</Badge>}
               </div>
-              <div className="text-sm text-stone-500">{u.email}</div>
+              <div className="text-sm text-stone-500">@{u.username}</div>
               {u.role !== "owner" && (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {(Object.keys(PERMISSIONS) as Permission[])
@@ -78,21 +65,6 @@ function Users() {
                 </div>
               )}
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              title="Password reset email"
-              onClick={async () => {
-                try {
-                  await sendPasswordResetEmail(auth(), u.email);
-                  setMsg(`${u.email} ko password reset email bhej di.`);
-                } catch {
-                  setMsg("Email nahi gayi (internet check karein).");
-                }
-              }}
-            >
-              <KeyRound className="h-4 w-4" />
-            </Button>
             <Button variant="outline" size="sm" onClick={() => setEditing(u)}>
               <Pencil className="h-4 w-4" /> Access
             </Button>
@@ -106,8 +78,11 @@ function Users() {
             initial={editing}
             isSelf={editing.uid === me?.uid}
             onSubmit={async (v) => {
-              updateStaffUser(editing.uid, { name: v.name, role: v.role, active: v.active, perms: v.role === "owner" ? {} : v.perms });
+              const r = await call(() => updateUser(editing.uid, { name: v.name, role: v.role, active: v.active, perms: v.perms, password: v.password || undefined }));
+              if (!r.ok) throw new Error(r.error);
               setEditing(null);
+              setMsg(v.password ? `${v.name} ka naya password set ho gaya.` : "Save ho gaya.");
+              refresh();
             }}
           />
         )}
@@ -116,13 +91,14 @@ function Users() {
       <Dialog open={adding} onClose={() => setAdding(false)} title="Naya user">
         {adding && (
           <UserForm
-            initial={{ uid: "", name: "", email: "", role: "cashier", active: true, perms: CASHIER_DEFAULT }}
+            initial={{ uid: "", name: "", username: "", role: "cashier", active: true, perms: CASHIER_DEFAULT }}
             isNew
             onSubmit={async (v) => {
-              if (!navigator.onLine) throw new Error("Naya user banane ke liye internet chahiye.");
-              await createStaffUser({ name: v.name, email: v.email, password: v.password, role: v.role, perms: v.perms });
+              const r = await call(() => createUser({ name: v.name, username: v.username, password: v.password, role: v.role, perms: v.perms }));
+              if (!r.ok) throw new Error(r.error);
               setAdding(false);
-              setMsg(`${v.email} ka account ban gaya. Ab woh login kar sakta hai.`);
+              setMsg(`${v.username} ka account ban gaya. Ab woh login kar sakta hai.`);
+              refresh();
             }}
           />
         )}
@@ -131,7 +107,7 @@ function Users() {
   );
 }
 
-type FormValue = { name: string; email: string; password: string; role: Role; active: boolean; perms: Perms };
+type FormValue = { name: string; username: string; password: string; role: Role; active: boolean; perms: Perms };
 
 function UserForm({
   initial,
@@ -144,7 +120,7 @@ function UserForm({
   isSelf?: boolean;
   onSubmit: (v: FormValue) => Promise<void>;
 }) {
-  const [v, setV] = useState<FormValue>({ name: initial.name, email: initial.email, password: "", role: initial.role, active: initial.active, perms: initial.perms ?? {} });
+  const [v, setV] = useState<FormValue>({ name: initial.name, username: initial.username, password: "", role: initial.role, active: initial.active, perms: initial.perms ?? {} });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const togglePerm = (p: Permission) => setV((x) => ({ ...x, perms: { ...x.perms, [p]: !x.perms[p] } }));
@@ -155,7 +131,7 @@ function UserForm({
       onSubmit={async (e) => {
         e.preventDefault();
         setErr(null);
-        if (isNew && v.password.length < 6) {
+        if ((isNew || v.password) && v.password.length < 6) {
           setErr("Password kam az kam 6 huroof.");
           return;
         }
@@ -163,8 +139,7 @@ function UserForm({
         try {
           await onSubmit(v);
         } catch (e2) {
-          const code = (e2 as { code?: string }).code;
-          setErr(code === "auth/email-already-in-use" ? "Yeh email pehle se istemal me hai." : (e2 as Error).message);
+          setErr((e2 as Error).message);
         } finally {
           setBusy(false);
         }
@@ -175,17 +150,15 @@ function UserForm({
         <Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required />
       </div>
       {isNew && (
-        <>
-          <div>
-            <Label>Email (login ke liye)</Label>
-            <Input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required />
-          </div>
-          <div>
-            <Label>Password</Label>
-            <Input type="text" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} required />
-          </div>
-        </>
+        <div>
+          <Label>Username (login ke liye)</Label>
+          <Input autoCapitalize="none" value={v.username} onChange={(e) => setV({ ...v, username: e.target.value })} placeholder="jaise: ali" required />
+        </div>
       )}
+      <div>
+        <Label>{isNew ? "Password" : "Naya password (sirf badalna ho to)"}</Label>
+        <Input type="text" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} required={isNew} />
+      </div>
       <div>
         <Label>Role</Label>
         <Select value={v.role} disabled={isSelf} onChange={(e) => setV({ ...v, role: e.target.value as Role })}>

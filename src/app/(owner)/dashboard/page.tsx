@@ -4,9 +4,9 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useDaySummary, useSummaryRange } from "@/lib/summaryHooks";
-import { useMenu, useOpenOrders } from "@/lib/hooks";
-import { addDays, dayKey, fmtDay } from "@/lib/dates";
+import { EMPTY_SUMMARY, mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
+import { useMenu, useOpenOrders, useToday } from "@/lib/hooks";
+import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
 
@@ -19,23 +19,24 @@ export default function DashboardPage() {
 }
 
 function Dashboard() {
-  const today = dayKey();
-  const s = useDaySummary(today);
+  const today = useToday();
+  const todayList = useSummaryRange(today, today, 5000);
+  const s = todayList.length ? mergeSummaries(todayList, today) : EMPTY_SUMMARY(today);
   const { orders } = useOpenOrders();
   const { menu } = useMenu();
   const [days, setDays] = useState<7 | 30 | 180>(30);
-  const from = dayKey(addDays(new Date(), -(days - 1)));
-  const range = useSummaryRange(from, today);
+  const from = dayKey(addDays(parseDayKey(today), -(days - 1)));
+  const range = useSummaryRange(from, today, 30000);
 
   const chart = useMemo(() => {
     const map = new Map(range.map((r) => [r.date, r.totalSales]));
     const out: { date: string; label: string; sales: number }[] = [];
     for (let i = days - 1; i >= 0; i--) {
-      const k = dayKey(addDays(new Date(), -i));
+      const k = dayKey(addDays(parseDayKey(today), -i));
       out.push({ date: k, label: fmtDay(k), sales: map.get(k) ?? 0 });
     }
     return out;
-  }, [range, days]);
+  }, [range, days, today]);
 
   const online = s.card + s.jazzcash + s.easypaisa;
   const openValue = orders.reduce((a, o) => a + o.subtotal, 0);
@@ -51,7 +52,7 @@ function Dashboard() {
     <div className="mx-auto max-w-6xl space-y-4 p-4">
       <div className="flex items-baseline gap-2">
         <h1 className="text-xl font-semibold">Aaj ki sale</h1>
-        <span className="text-sm text-stone-500">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
+        <span className="text-sm text-stone-500">{parseDayKey(today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -113,7 +114,7 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
-      <p className="text-xs text-stone-500">Sirf sync shuda data dikhta hai. Agar counter laptop offline ho to sale internet aane ke baad yahan aayegi.</p>
+      <p className="text-xs text-stone-500">Har 5 second me khud taaza hota hai. Phone se dekhne ke liye phone aur yeh PC ek hi WiFi par hon.</p>
     </div>
   );
 }

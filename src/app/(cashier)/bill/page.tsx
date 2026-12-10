@@ -3,9 +3,10 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Plus, Printer, Trash2 } from "lucide-react";
-import { useOrder, useSettings } from "@/lib/hooks";
-import { payOrder, subtotalOf, voidOrder } from "@/lib/orders";
-import { nextBillNo } from "@/lib/billNo";
+import { call, useOrder, useSettings } from "@/lib/hooks";
+import { payOrder, voidOrder } from "@/server/actions";
+import { computePayment, subtotalOf } from "@/lib/payment";
+import { showError } from "@/lib/toast";
 import { can } from "@/lib/perms";
 import { rs, toRupees } from "@/lib/money";
 import { useProfile } from "@/components/AuthProvider";
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, Badge } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { PAY_METHODS, type Order, type PayMethod, type Payment } from "@/lib/types";
+import { PAY_METHODS, type Order, type PayMethod } from "@/lib/types";
 import { cn } from "@/lib/cn";
 
 export default function BillPage() {
@@ -47,9 +48,10 @@ function BillScreen() {
   return order.status === "open" ? <PayScreen order={order} onPaid={setJustPaid} /> : <PaidScreen order={order} />;
 }
 
-function PaidScreen({ order }: { order: Order }) {
+function PaidScreen({ order: initial }: { order: Order }) {
   const profile = useProfile()!;
   const { settings } = useSettings();
+  const [order, setOrder] = useState(initial);
   const [voidOpen, setVoidOpen] = useState(false);
   const [reason, setReason] = useState("");
   const back = order.type === "takeaway" ? "/takeaway/" : "/tables/";
@@ -85,7 +87,10 @@ function PaidScreen({ order }: { order: Order }) {
           onSubmit={(e) => {
             e.preventDefault();
             if (!reason.trim() || !profile) return;
-            voidOrder(order, reason.trim(), profile);
+            call(() => voidOrder(order.id, reason.trim())).then((r) => {
+              if (r.ok) setOrder(r.data);
+              else showError(r.error);
+            });
             setVoidOpen(false);
           }}
         >
@@ -113,23 +118,20 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
   const [busy, setBusy] = useState(false);
 
   const subtotal = subtotalOf(order.items);
-  const calc = useMemo(() => {
-    const v = Math.max(0, Number(discInput) || 0);
-    const manual = Math.min(subtotal, toRupees(discMode === "rs" ? v : (subtotal * Math.min(v, 100)) / 100));
-    const due = subtotal - manual;
-    const payments: Payment[] = rows.map((r) => ({ method: r.method, amount: Math.max(0, toRupees(r.amount)) })).filter((p) => p.amount > 0);
-    const sum = payments.reduce((s, p) => s + p.amount, 0);
-    const nonCash = payments.filter((p) => p.method !== "cash").reduce((s, p) => s + p.amount, 0);
-    const cash = sum - nonCash;
-    let error: string | null = null;
-    if (nonCash > due) error = "Card/online raqam bill se zyada nahi ho sakti.";
-    const change = sum > due ? sum - due : 0;
-    const short = sum < due ? due - sum : 0;
-    if (!error && change > cash) error = "Wapsi sirf cash me ho sakti hai.";
-    const finalDiscount = manual + short;
-    const limit = settings.discountLimitType === "rs" ? settings.discountLimitValue : toRupees((subtotal * settings.discountLimitValue) / 100);
-    return { manual, due, payments, sum, change, short, error, finalDiscount, limit, overLimit: finalDiscount > limit };
-  }, [discInput, discMode, rows, subtotal, settings]);
+  const calc = useMemo(
+    () =>
+      computePayment(
+        subtotal,
+        {
+          discountMode: discMode,
+          discountValue: Number(discInput) || 0,
+          payments: rows.map((r) => ({ method: r.method, amount: toRupees(r.amount) })),
+          acceptShort: true, // tasdeeq neeche checkbox se
+        },
+        settings,
+      ),
+    [discInput, discMode, rows, subtotal, settings],
+  );
 
   const needsShortOk = calc.short > 0 && calc.sum > 0;
   const canPay = !calc.error && !busy && (calc.short === 0 || (calc.sum > 0 && acceptShort) || calc.due === 0);
@@ -151,22 +153,25 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
     doPay();
   }
 
-  async function doPay() {
+  async function doPay(pin?: string): Promise<string | null> {
     setBusy(true);
-    const billNo = await nextBillNo();
-    const paid = payOrder(
-      order,
-      {
-        billNo,
-        discount: calc.finalDiscount,
-        shortPaid: calc.short,
+    const r = await call(() =>
+      payOrder(order.id, {
+        discountMode: discMode,
+        discountValue: Number(discInput) || 0,
         payments: calc.payments,
-        received: calc.sum,
-        change: calc.change,
-      },
-      profile,
+        acceptShort,
+        pin,
+      }),
     );
-    onPaid(paid);
+    setBusy(false);
+    if (!r.ok) {
+      if (!pin) showError(r.error);
+      return r.error;
+    }
+    setPinOpen(false);
+    onPaid(r.data);
+    return null;
   }
 
   const preview: Order = {
@@ -256,7 +261,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
               {calc.change > 0 && <Line l="Wapsi" r={rs(calc.change)} className="text-2xl font-bold text-emerald-700" />}
             </div>
 
-            {calc.error && <p className="text-sm text-red-600">{calc.error}</p>}
+            {calc.error && calc.sum > 0 && <p className="text-sm text-red-600">{calc.error}</p>}
             {needsShortOk && (
               <label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                 <input type="checkbox" className="mt-1" checked={acceptShort} onChange={(e) => setAcceptShort(e.target.checked)} />
@@ -281,10 +286,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
         open={pinOpen}
         onClose={() => setPinOpen(false)}
         reason={`Discount ${rs(calc.finalDiscount)} had (${rs(calc.limit)}) se zyada hai.`}
-        onOk={() => {
-          setPinOpen(false);
-          doPay();
-        }}
+        onSubmit={(pin) => doPay(pin)}
       />
     </div>
   );

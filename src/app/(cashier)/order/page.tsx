@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRightLeft, Receipt, XCircle } from "lucide-react";
 import { useMenu, useOpenOrders, useOrder, useSettings } from "@/lib/hooks";
-import { cancelOrder, createOrder, moveOrderTable, setOrderItems } from "@/lib/orders";
+import { cancelOrder, createOrder, moveOrderTable, setOrderItems } from "@/server/actions";
+import { call } from "@/lib/hooks";
+import { showError } from "@/lib/toast";
 import { useProfile } from "@/components/AuthProvider";
 import { MenuGrid } from "@/components/MenuGrid";
 import { OrderPanel } from "@/components/OrderPanel";
@@ -32,7 +34,7 @@ function OrderScreen() {
   const profile = useProfile();
   const { menu } = useMenu();
   const { settings } = useSettings();
-  const { orders: openOrders, loaded: openLoaded } = useOpenOrders();
+  const { orders: openOrders, loaded: openLoaded, refresh: refreshOpen } = useOpenOrders();
 
   const idParam = params.get("id");
   const tableParam = params.get("table") ? Number(params.get("table")) : null;
@@ -40,10 +42,14 @@ function OrderScreen() {
 
   const [createdId, setCreatedId] = useState<string | null>(null);
   const orderId = idParam ?? createdId;
-  const { order, loaded } = useOrder(orderId);
-  const [draftLines, setDraftLines] = useState<OrderLine[]>([]);
-  const lines = order ? order.items : draftLines;
+  const { order, loaded, setOrder, refresh: refreshOrder } = useOrder(orderId);
+  // Edit ke dauran local lines dikhti hain; server ka jawab aate hi wapas server wali
+  const [localLines, setLocalLines] = useState<OrderLine[] | null>(null);
+  const lines = localLines ?? order?.items ?? [];
   const linesRef = useRef<OrderLine[]>([]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(0);
+  const creating = useRef(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
@@ -54,9 +60,9 @@ function OrderScreen() {
     if (existing) router.replace(`/order/?id=${existing.id}`);
   }, [orderId, tableParam, openOrders, openLoaded, router]);
 
-  // Snapshot aaye to tezi se tap karne ke liye ref update
+  // Server se aaya order: tezi se tap karne ke liye ref update
   useEffect(() => {
-    if (order) linesRef.current = order.items;
+    if (order && pending.current === 0) linesRef.current = order.items;
   }, [order]);
 
   // Paid/void order yahan edit nahi hota
@@ -75,16 +81,35 @@ function OrderScreen() {
   function change(next: OrderLine[]) {
     if (!profile || !editable) return;
     linesRef.current = next;
+    setLocalLines(next);
     if (orderId) {
-      setOrderItems(orderId, next);
-    } else if (next.length > 0) {
-      const id = createOrder(
-        { type, table: type === "dine_in" ? table : null, tableName: type === "dine_in" ? (tableDef?.name ?? String(table)) : null, items: next },
-        profile,
-      );
-      setDraftLines(next);
-      setCreatedId(id);
-      router.replace(`/order/?id=${id}`);
+      pending.current++;
+      const id = orderId;
+      queue.current = queue.current.then(async () => {
+        const r = await call(() => setOrderItems(id, linesRef.current));
+        pending.current--;
+        if (!r.ok) showError(r.error);
+        else if (pending.current === 0) {
+          setOrder(r.data);
+          setLocalLines(null);
+        }
+      });
+    } else if (next.length > 0 && !creating.current) {
+      creating.current = true;
+      queue.current = queue.current.then(async () => {
+        const r = await call(() =>
+          createOrder({ type, table: type === "dine_in" ? table : null, tableName: type === "dine_in" ? (tableDef?.name ?? String(table)) : null, items: linesRef.current }),
+        );
+        creating.current = false;
+        if (!r.ok) {
+          showError(r.error);
+          refreshOpen();
+          return;
+        }
+        setCreatedId(r.data.id);
+        setOrder(r.data);
+        router.replace(`/order/?id=${r.data.id}`);
+      });
     }
   }
 
@@ -159,7 +184,7 @@ function OrderScreen() {
               key={t.id}
               variant="outline"
               onClick={() => {
-                if (order) moveOrderTable(order.id, t.id, t.name);
+                if (order) call(() => moveOrderTable(order.id, t.id, t.name)).then(() => refreshOrder());
                 setMoveOpen(false);
               }}
             >
@@ -179,7 +204,7 @@ function OrderScreen() {
           <Button
             variant="destructive"
             onClick={() => {
-              if (order) cancelOrder(order.id);
+              if (order) call(() => cancelOrder(order.id));
               setCancelOpen(false);
               router.push(type === "takeaway" ? "/takeaway/" : "/tables/");
             }}

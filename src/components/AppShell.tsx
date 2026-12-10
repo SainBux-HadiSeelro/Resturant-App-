@@ -2,12 +2,10 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
 import { BarChart3, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { can } from "@/lib/perms";
-import { db } from "@/lib/firebase";
 import { useSettings } from "@/lib/hooks";
 import type { Permission, UserProfile } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -36,39 +34,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (state.status === "signedOut") router.replace("/login/");
   }, [state.status, router]);
 
-  // Maalik ka PIN hash cache me rakhna, taake discount PIN offline bhi check ho sake
-  const ready = state.status === "ready";
-  useEffect(() => {
-    if (!ready) return;
-    return onSnapshot(doc(db(), "settings", "pin"), () => {}, () => {});
-  }, [ready]);
-
   useEffect(() => {
     const onErr = (e: Event) => {
       const d = (e as CustomEvent).detail as { message: string };
-      setToast(d.message.includes("permission") ? "Is kaam ki ijazat nahi (maalik se poochein)." : `Save me masla: ${d.message}`);
+      setToast(d.message);
       setTimeout(() => setToast(null), 6000);
     };
-    window.addEventListener("pos-write-error", onErr);
-    return () => window.removeEventListener("pos-write-error", onErr);
+    window.addEventListener("pos-error", onErr);
+    return () => window.removeEventListener("pos-error", onErr);
   }, []);
 
-  if (state.status === "unconfigured") return <Unconfigured />;
   if (state.status === "loading" || state.status === "signedOut") {
     return <div className="flex min-h-screen items-center justify-center text-stone-500">Load ho raha hai…</div>;
   }
-  if (state.status === "noProfile") {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
-        <p className="text-lg">Is account ko abhi app ki ijazat nahi mili.</p>
-        <p className="text-stone-500">{state.user.email}: maalik se kahein ke Users screen se aapko add kare.</p>
-        <button className="text-orange-700 underline" onClick={() => logout()}>
-          Logout
-        </button>
-      </div>
-    );
-  }
-
   const profile = state.profile;
   const items = NAV.filter((n) => n.show(profile));
 
@@ -95,7 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               title="Logout"
               aria-label="Logout"
               onClick={() => {
-                if (confirm("Logout karna hai? Offline ho to dobara login ke liye internet chahiye hoga.")) logout();
+                logout();
               }}
             >
               <LogOut className="h-5 w-5" />
@@ -141,17 +119,4 @@ export function RequirePerm({ perm, ownerOnly, children }: { perm?: Permission; 
   const ok = ownerOnly ? state.profile.role === "owner" : perm ? can(state.profile, perm) : true;
   if (!ok) return <div className="p-8 text-center text-stone-500">Is screen ki ijazat nahi. Maalik se poochein.</div>;
   return <>{children}</>;
-}
-
-function Unconfigured() {
-  return (
-    <div className="mx-auto max-w-xl p-8">
-      <h1 className="mb-3 text-xl font-semibold">Firebase abhi set nahi hua</h1>
-      <p className="text-stone-600">
-        Project folder me <code className="rounded bg-stone-100 px-1">.env.example</code> ko copy kar ke{" "}
-        <code className="rounded bg-stone-100 px-1">.env.local</code> banayein aur Firebase web app ka config bharein, phir dobara build karein.
-        Poori tafseel <code className="rounded bg-stone-100 px-1">SETUP.md</code> me hai.
-      </p>
-    </div>
-  );
 }

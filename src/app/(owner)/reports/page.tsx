@@ -1,17 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  startAfter,
-  Timestamp,
-  where,
-  type QueryConstraint,
-  type QueryDocumentSnapshot,
-} from "firebase/firestore";
 import { FileDown } from "lucide-react";
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
@@ -19,9 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
-import { useMenu, useSettings } from "@/lib/hooks";
-import { ordersCol, toOrder } from "@/lib/orders";
-import { addDays, dayKey, fmtDateTime, parseDayKey } from "@/lib/dates";
+import { useMenu, useSettings, useToday } from "@/lib/hooks";
+import { listBills } from "@/server/actions";
+import { call } from "@/lib/hooks";
+import { addDays, dayKey, fmtDateTime } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { exportBillsPdf, exportSummaryPdf } from "@/lib/pdf";
 import type { Order } from "@/lib/types";
@@ -37,17 +27,8 @@ export default function ReportsPage() {
   );
 }
 
-function rangeConstraints(from: string, to: string, status: string): QueryConstraint[] {
-  const c: QueryConstraint[] = [];
-  if (status !== "all") c.push(where("status", "==", status));
-  c.push(where("closedAt", ">=", Timestamp.fromDate(parseDayKey(from))));
-  c.push(where("closedAt", "<", Timestamp.fromDate(addDays(parseDayKey(to), 1))));
-  c.push(orderBy("closedAt", "desc"));
-  return c;
-}
-
 function Reports() {
-  const today = dayKey();
+  const today = useToday();
   const [from, setFrom] = useState(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
   const [to, setTo] = useState(today);
   const [tab, setTab] = useState<"summary" | "bills">("summary");
@@ -73,9 +54,8 @@ function Reports() {
   async function billsPdf() {
     setPdfBusy(true);
     try {
-      const snap = await getDocs(query(ordersCol(), ...rangeConstraints(from, to, "all")));
-      const bills = snap.docs.map((d) => toOrder(d.id, d.data())).filter((o) => o.status === "paid" || o.status === "void").reverse();
-      await exportBillsPdf({ restaurant: settings.name, from, to, bills });
+      const r = await call(() => listBills({ from, to, status: "all", offset: 0, limit: 5000 }));
+      if (r.ok) await exportBillsPdf({ restaurant: settings.name, from, to, bills: r.data.slice().reverse() });
     } finally {
       setPdfBusy(false);
     }
@@ -186,43 +166,38 @@ function Reports() {
 }
 
 function BillsList({ from, to }: { from: string; to: string }) {
-  const [status, setStatus] = useState("paid");
+  const [status, setStatus] = useState<"paid" | "void" | "all">("paid");
   const [bills, setBills] = useState<Order[]>([]);
-  const [cursor, setCursor] = useState<QueryDocumentSnapshot | null>(null);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(
-    async (after: QueryDocumentSnapshot | null) => {
+    async (offset: number) => {
       setLoading(true);
       setErr(null);
-      try {
-        const c = rangeConstraints(from, to, status);
-        const snap = await getDocs(query(ordersCol(), ...c, ...(after ? [startAfter(after)] : []), limit(PAGE)));
-        const list = snap.docs.map((d) => toOrder(d.id, d.data()));
-        setBills((b) => (after ? [...b, ...list] : list));
-        setCursor(snap.docs[snap.docs.length - 1] ?? null);
-        setMore(snap.docs.length === PAGE);
-      } catch (e) {
-        setErr(String((e as Error).message).includes("index") ? "Firestore index abhi ban raha hai, thodi der baad koshish karein (SETUP.md: firebase deploy --only firestore:indexes)." : (e as Error).message);
-      } finally {
-        setLoading(false);
+      const r = await call(() => listBills({ from, to, status, offset, limit: PAGE }));
+      setLoading(false);
+      if (!r.ok) {
+        setErr(r.error);
+        return;
       }
+      setBills((b) => (offset ? [...b, ...r.data] : r.data));
+      setMore(r.data.length === PAGE);
     },
     [from, to, status],
   );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    load(null);
+    load(0);
   }, [load]);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Bills</CardTitle>
-        <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value as "paid" | "void" | "all")}>
           <option value="paid">Paid</option>
           <option value="void">Void</option>
           <option value="all">Sab</option>
@@ -242,7 +217,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
             {bills.map((b) => (
               <tr key={b.id} className={cn(b.status === "void" && "bg-red-50 text-stone-500")}>
                 <td className="px-3 py-2 font-medium">{b.billNo ?? "—"}</td>
-                <td className="whitespace-nowrap px-3 py-2">{b.closedAt ? fmtDateTime(b.closedAt.toDate()) : ""}</td>
+                <td className="whitespace-nowrap px-3 py-2">{b.closedAt ? fmtDateTime(new Date(b.closedAt)) : ""}</td>
                 <td className="px-3 py-2">{b.type === "takeaway" ? "Takeaway" : (b.tableName ?? b.table)}</td>
                 <td className="max-w-xs truncate px-3 py-2" title={b.items.map((l) => `${l.qty}× ${l.name}`).join(", ")}>
                   {b.items.map((l) => `${l.qty}× ${l.name}`).join(", ")}
@@ -273,7 +248,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
         {loading ? (
           <span className="text-sm text-stone-500">Load ho raha hai…</span>
         ) : more ? (
-          <Button variant="outline" onClick={() => load(cursor)}>
+          <Button variant="outline" onClick={() => load(bills.length)}>
             Aur {PAGE} bills
           </Button>
         ) : null}

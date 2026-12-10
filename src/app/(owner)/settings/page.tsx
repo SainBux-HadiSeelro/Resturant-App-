@@ -1,11 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { doc, setDoc } from "firebase/firestore";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
-import { db } from "@/lib/firebase";
-import { trackWrite } from "@/lib/sync";
-import { useOpenOrders, useSettings } from "@/lib/hooks";
-import { setOwnerPin } from "@/lib/pin";
+import { saveSettings, setOwnerPin } from "@/server/actions";
+import { call, useOpenOrders, useSettings } from "@/lib/hooks";
 import { RequirePerm } from "@/components/AppShell";
 import { useProfile } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -22,7 +19,7 @@ export default function SettingsPage() {
 }
 
 function SettingsForm() {
-  const { settings, loaded } = useSettings();
+  const { settings, loaded, refresh } = useSettings();
   const { orders } = useOpenOrders();
   const profile = useProfile();
   const [s, setS] = useState<Settings>(settings);
@@ -30,19 +27,28 @@ function SettingsForm() {
   const [pin, setPin] = useState("");
   const [pinMsg, setPinMsg] = useState<string | null>(null);
 
+  const [inited, setInited] = useState(false);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (loaded) setS(settings);
-  }, [loaded, settings]);
+    if (loaded && !inited) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setS(settings);
+      setInited(true);
+    }
+  }, [loaded, inited, settings]);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
     setS((p) => ({ ...p, [k]: v }));
     setSaved(false);
   };
 
-  function save() {
-    trackWrite(setDoc(doc(db(), "settings", "main"), s), "settings");
-    setSaved(true);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  async function save() {
+    const r = await call(() => saveSettings(s));
+    if (r.ok) {
+      setSaved(true);
+      setSaveErr(null);
+      refresh();
+    } else setSaveErr(r.error);
   }
 
   function addTable() {
@@ -69,8 +75,7 @@ function SettingsForm() {
       <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
         <AlertTriangle className="h-5 w-5 shrink-0" />
         <div>
-          <b>Chrome ka &quot;Clear browsing data / site data&quot; na karein.</b> Jo orders abhi sync nahi hue (header me orange/red), woh laptop se mit jayenge.
-          Pehle internet chala kar green &quot;sab sync&quot; ka intezar karein.
+          <b>Saara data isi PC ke PostgreSQL me hai.</b> Har hafte <code>backup-restaurant.bat</code> chala kar backup USB ya doosri jagah rakhein.
         </div>
       </div>
 
@@ -157,9 +162,9 @@ function SettingsForm() {
                   setPinMsg("PIN 4 se 8 digits ka ho.");
                   return;
                 }
-                await setOwnerPin(pin);
+                const r = await call(() => setOwnerPin(pin));
                 setPin("");
-                setPinMsg("PIN set ho gaya.");
+                setPinMsg(r.ok ? "PIN set ho gaya." : r.error);
               }}
             >
               <Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Naya PIN (4-8 digits)" />
@@ -183,7 +188,7 @@ function SettingsForm() {
             <li>Chrome ka shortcut is tarah banayein taake print popup na aaye:</li>
           </ol>
           <code className="block overflow-x-auto rounded bg-stone-100 p-2 text-xs">
-            &quot;C:\Program Files\Google\Chrome\Application\chrome.exe&quot; --kiosk-printing --app={typeof window !== "undefined" ? window.location.origin : "https://<project>.web.app"}
+            &quot;C:\Program Files\Google\Chrome\Application\chrome.exe&quot; --kiosk-printing --app=http://localhost:3002
           </code>
         </CardContent>
       </Card>
@@ -191,6 +196,7 @@ function SettingsForm() {
       <div className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white p-3">
         <div className="mx-auto flex max-w-3xl items-center justify-end gap-3">
           {saved && <span className="text-sm text-emerald-700">Save ho gaya</span>}
+          {saveErr && <span className="text-sm text-red-600">{saveErr}</span>}
           <Button size="lg" onClick={save}>
             Save settings
           </Button>

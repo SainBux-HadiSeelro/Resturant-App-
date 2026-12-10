@@ -57,7 +57,7 @@ export async function exportBillsPdf(opts: { restaurant: string; from: string; t
     head: [["Bill", "Waqt", "Table", "Items", "Subtotal", "Discount", "Total", "Payment", "Status"]],
     body: opts.bills.map((b) => [
       b.billNo ?? "",
-      b.closedAt ? fmtDateTime(b.closedAt.toDate()) : "",
+      b.closedAt ? fmtDateTime(new Date(b.closedAt)) : "",
       b.type === "takeaway" ? "Takeaway" : String(b.tableName ?? b.table ?? ""),
       b.items.map((l) => `${l.qty}x ${l.name}`).join(", "),
       num(b.subtotal),

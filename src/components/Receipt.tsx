@@ -15,7 +15,7 @@ function Row({ l, r, b }: { l: string; r: string; b?: boolean }) {
 /** 80mm thermal receipt. Print par sirf #receipt dikhta hai (globals.css). */
 export function Receipt({ order, settings }: { order: Order; settings: Settings }) {
   const width = settings.paperWidth === 58 ? "48mm" : "72mm";
-  const when = (order.closedAt ?? order.createdAt)?.toDate?.() ?? new Date();
+  const when = new Date(order.closedAt ?? order.createdAt);
   const cashPaid = order.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
   const hr = <div style={{ borderTop: "1px dashed #000", margin: "4px 0" }} />;
 

@@ -1,11 +1,9 @@
 import type { NextConfig } from "next";
 
-// Static export: app Firebase Hosting par chalegi aur service worker poori app offline cache karega.
-// Server Actions, API routes aur SSR use nahi ho rahe.
+// Mandi App ki tarah: Next.js khud server hai (server actions), data PostgreSQL me isi PC par.
 const nextConfig: NextConfig = {
-  output: "export",
   trailingSlash: true,
-  images: { unoptimized: true },
+  serverExternalPackages: ["pg", "bcryptjs"],
   turbopack: {
     rules: {
       "*.css": {

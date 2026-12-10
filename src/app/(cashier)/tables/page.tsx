@@ -48,7 +48,7 @@ export default function TablesPage() {
                 <span className="mt-auto text-sm">
                   <span className="font-semibold text-orange-800">{rs(o.subtotal)}</span>
                   <span className="block text-xs text-stone-500">
-                    {o.items.reduce((s, l) => s + l.qty, 0)} items · {minutesSince(o.createdAt?.toMillis?.() ?? now, now)}
+                    {o.items.reduce((s, l) => s + l.qty, 0)} items · {minutesSince(Date.parse(o.createdAt) || now, now)}
                   </span>
                 </span>
               ) : (

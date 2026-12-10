@@ -1,7 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
-import { collection, doc, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { db } from "./firebase";
+import { getSummaryRange } from "@/server/actions";
+import { usePoll } from "./hooks";
 import type { DailySummary } from "./types";
 
 export const EMPTY_SUMMARY = (date: string): DailySummary => ({
@@ -21,28 +20,10 @@ export const EMPTY_SUMMARY = (date: string): DailySummary => ({
   itemNames: {},
 });
 
-export function useDaySummary(date: string) {
-  const [s, setS] = useState<DailySummary>(EMPTY_SUMMARY(date));
-  useEffect(
-    () => onSnapshot(doc(db(), "dailySummary", date), (d) => setS({ ...EMPTY_SUMMARY(date), ...(d.data() as Partial<DailySummary>) }), () => {}),
-    [date],
-  );
-  return s;
-}
-
-/** Dashboard/report sirf dailySummary padhte hain (har din = 1 read), saare bills nahi. */
-export function useSummaryRange(from: string, to: string) {
-  const [list, setList] = useState<DailySummary[]>([]);
-  useEffect(
-    () =>
-      onSnapshot(
-        query(collection(db(), "dailySummary"), where("date", ">=", from), where("date", "<=", to), orderBy("date")),
-        (s) => setList(s.docs.map((d) => ({ ...EMPTY_SUMMARY(d.id), ...(d.data() as Partial<DailySummary>) }))),
-        () => {},
-      ),
-    [from, to],
-  );
-  return list;
+/** Roz ka hisaab (har 5 second taaza: live sale) */
+export function useSummaryRange(from: string, to: string, intervalMs = 5000) {
+  const r = usePoll(() => getSummaryRange(from, to), `sum:${from}:${to}`, intervalMs);
+  return r.data ?? [];
 }
 
 export function mergeSummaries(list: DailySummary[], label = "range"): DailySummary {

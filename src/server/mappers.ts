@@ -1,0 +1,41 @@
+import "server-only";
+import { DEFAULT_SETTINGS, type Order, type Settings } from "@/lib/types";
+import { q } from "./db";
+
+export const ORDER_COLS = `id, bill_no, type, table_id, table_name, status, items, subtotal, discount, short_paid, total,
+  payments, received, change, created_at, closed_at, created_by, created_by_name, closed_by, void_reason, voided_at, voided_by`;
+
+type Row = Record<string, unknown>;
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
+
+export function toOrder(r: Row): Order {
+  return {
+    id: String(r.id),
+    billNo: (r.bill_no as string) ?? null,
+    type: r.type as Order["type"],
+    table: (r.table_id as number) ?? null,
+    tableName: (r.table_name as string) ?? null,
+    status: r.status as Order["status"],
+    items: (r.items as Order["items"]) ?? [],
+    subtotal: Number(r.subtotal),
+    discount: Number(r.discount),
+    shortPaid: Number(r.short_paid),
+    total: Number(r.total),
+    payments: (r.payments as Order["payments"]) ?? [],
+    received: Number(r.received),
+    change: Number(r.change),
+    createdAt: iso(r.created_at)!,
+    closedAt: iso(r.closed_at),
+    createdBy: r.created_by == null ? null : String(r.created_by),
+    createdByName: (r.created_by_name as string) ?? "",
+    closedBy: r.closed_by == null ? null : String(r.closed_by),
+    voidReason: (r.void_reason as string) ?? null,
+    voidedAt: iso(r.voided_at),
+    voidedBy: r.voided_by == null ? null : String(r.voided_by),
+  };
+}
+
+export async function loadSettings(): Promise<Settings> {
+  const rows = await q<{ value: Partial<Settings> }>("SELECT value FROM settings WHERE key = 'main'");
+  return { ...DEFAULT_SETTINGS, ...(rows[0]?.value ?? {}) };
+}

@@ -1,5 +1,3 @@
-import type { Timestamp } from "firebase/firestore";
-
 export type Role = "owner" | "cashier";
 
 /** Maalik jo access cashier/staff ko dena chahe. Order lena aur bill print har staff kar sakta hai. */
@@ -17,7 +15,7 @@ export type Perms = Partial<Record<Permission, boolean>>;
 export interface UserProfile {
   uid: string;
   name: string;
-  email: string;
+  username: string;
   role: Role;
   active: boolean;
   perms: Perms;
@@ -34,7 +32,6 @@ export interface MenuItem {
 export interface Menu {
   categories: string[];
   items: MenuItem[];
-  updatedAt?: Timestamp;
 }
 
 export interface TableDef {
@@ -103,13 +100,14 @@ export interface Order {
   payments: Payment[];
   received: number;
   change: number;
-  createdAt: Timestamp;
-  closedAt: Timestamp | null;
-  createdBy: string;
+  /** ISO waqt */
+  createdAt: string;
+  closedAt: string | null;
+  createdBy: string | null;
   createdByName: string;
   closedBy: string | null;
   voidReason: string | null;
-  voidedAt: Timestamp | null;
+  voidedAt: string | null;
   voidedBy: string | null;
 }
 

@@ -1,74 +1,38 @@
 "use client";
-import { createContext, useContext, useEffect, useState } from "react";
-import { onAuthStateChanged, signOut, type User } from "firebase/auth";
-import { doc, onSnapshot } from "firebase/firestore";
-import { auth, db, firebaseConfigured } from "@/lib/firebase";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { getMe, logout as logoutAction } from "@/server/actions";
 import type { UserProfile } from "@/lib/types";
 
-type AuthState =
-  | { status: "loading" }
-  | { status: "unconfigured" }
-  | { status: "signedOut" }
-  | { status: "noProfile"; user: User }
-  | { status: "ready"; user: User; profile: UserProfile };
+type AuthState = { status: "loading" } | { status: "signedOut" } | { status: "ready"; profile: UserProfile };
 
-const Ctx = createContext<AuthState>({ status: "loading" });
+const Ctx = createContext<{ state: AuthState; refresh: () => Promise<void> }>({ state: { status: "loading" }, refresh: async () => {} });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
-
-  useEffect(() => {
-    if (!firebaseConfigured) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setState({ status: "unconfigured" });
-      return;
+  const refresh = useCallback(async () => {
+    try {
+      const me = await getMe();
+      setState(me ? { status: "ready", profile: me } : { status: "signedOut" });
+    } catch {
+      setState({ status: "signedOut" });
     }
-    let unsubProfile: (() => void) | undefined;
-    const unsub = onAuthStateChanged(auth(), (user) => {
-      unsubProfile?.();
-      unsubProfile = undefined;
-      if (!user) {
-        setState({ status: "signedOut" });
-        return;
-      }
-      setState({ status: "loading" });
-      unsubProfile = onSnapshot(
-        doc(db(), "users", user.uid),
-        (s) => {
-          const d = s.data();
-          if (!d || d.active === false) {
-            // Cache khali ho aur server se abhi jawab na aaya ho to intezar
-            if (!d && s.metadata.fromCache) return;
-            setState({ status: "noProfile", user });
-            return;
-          }
-          setState({
-            status: "ready",
-            user,
-            profile: {
-              uid: user.uid,
-              name: d.name ?? user.email ?? "",
-              email: d.email ?? user.email ?? "",
-              role: d.role === "owner" ? "owner" : "cashier",
-              active: d.active !== false,
-              perms: d.perms ?? {},
-            },
-          });
-        },
-        () => setState({ status: "noProfile", user }),
-      );
-    });
-    return () => {
-      unsub();
-      unsubProfile?.();
-    };
   }, []);
-
-  return <Ctx.Provider value={state}>{children}</Ctx.Provider>;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refresh();
+    // Har minute check: account band ho ya ijazat badle to foran asar ho
+    const t = setInterval(refresh, 60000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  return <Ctx.Provider value={{ state, refresh }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth() {
-  return useContext(Ctx);
+  return useContext(Ctx).state;
+}
+
+export function useAuthRefresh() {
+  return useContext(Ctx).refresh;
 }
 
 export function useProfile(): UserProfile | null {
@@ -76,6 +40,7 @@ export function useProfile(): UserProfile | null {
   return s.status === "ready" ? s.profile : null;
 }
 
-export function logout() {
-  return signOut(auth());
+export async function logout() {
+  await logoutAction();
+  window.location.href = "/login/";
 }

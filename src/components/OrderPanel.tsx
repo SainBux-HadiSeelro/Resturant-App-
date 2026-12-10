@@ -6,7 +6,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import type { OrderLine } from "@/lib/types";
 import { num, rs } from "@/lib/money";
-import { subtotalOf } from "@/lib/orders";
+import { subtotalOf } from "@/lib/payment";
 
 export function OrderPanel({
   lines,

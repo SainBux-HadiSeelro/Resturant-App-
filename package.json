@@ -3,38 +3,35 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build && serwist build serwist.config.mjs",
-    "start": "npx http-server out -p 3000 -s",
+    "dev": "next dev -p 3002",
+    "build": "next build",
+    "start": "next start -p 3002",
     "lint": "eslint",
-    "emulators": "firebase emulators:start --only firestore,auth --project demo-pos",
-    "deploy": "npm run build && firebase deploy"
+    "db:migrate": "node scripts/migrate.mjs"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
-    "firebase": "^13.5.0",
-    "idb-keyval": "^6.3.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",
+    "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "^3.11.3",
-    "serwist": "^9.6.0",
+    "server-only": "^0.0.1",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@serwist/cli": "^9.6.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
-    "firebase-tools": "^15.39.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

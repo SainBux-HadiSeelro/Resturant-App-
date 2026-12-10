@@ -1,0 +1,458 @@
+"use server";
+/**
+ * Saare server actions. Har action login aur ijazat server par check karta hai.
+ * Data PostgreSQL me isi PC par rehta hai; internet ki zaroorat nahi.
+ */
+import bcrypt from "bcryptjs";
+import { q, tx } from "./db";
+import { AuthError, createSession, currentUser, destroySession, requireUser, toProfile } from "./auth";
+import { loadSettings, ORDER_COLS, toOrder } from "./mappers";
+import { can } from "@/lib/perms";
+import { computePayment, subtotalOf, type PayInput } from "@/lib/payment";
+import { DEFAULT_MENU } from "@/lib/defaultMenu";
+import { DEFAULT_SETTINGS, type DailySummary, type Menu, type Order, type OrderLine, type Perms, type Role, type Settings, type UserProfile } from "@/lib/types";
+
+type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (e) {
+    if (e instanceof AuthError) return { ok: false, error: e.message };
+    const msg = (e as Error).message ?? String(e);
+    console.error("[action]", msg);
+    if (msg.includes("orders_one_open_per_table")) return { ok: false, error: "Is table par pehle se order chal raha hai." };
+    if (msg.includes("users_username_key")) return { ok: false, error: "Yeh username pehle se mojood hai." };
+    if (msg.includes("ECONNREFUSED")) return { ok: false, error: "Database se rabta nahi (PostgreSQL chal raha hai?)." };
+    return { ok: false, error: msg };
+  }
+}
+
+class UserError extends AuthError {}
+
+function cleanLines(items: OrderLine[]): OrderLine[] {
+  return (items ?? [])
+    .map((l) => ({
+      itemId: String(l.itemId).slice(0, 60),
+      name: String(l.name).slice(0, 120),
+      price: Math.max(0, Math.round(Number(l.price) || 0)),
+      qty: Math.max(0, Math.round(Number(l.qty) || 0)),
+      note: String(l.note ?? "").slice(0, 200),
+    }))
+    .filter((l) => l.qty > 0);
+}
+
+/* ---------------- Auth ---------------- */
+
+export async function getMe(): Promise<UserProfile | null> {
+  try {
+    return await currentUser();
+  } catch {
+    return null;
+  }
+}
+
+export async function needsSetup(): Promise<boolean> {
+  const r = await q<{ n: string }>("SELECT count(*) AS n FROM users WHERE role = 'owner'");
+  return Number(r[0].n) === 0;
+}
+
+export async function login(username: string, password: string): Promise<Result<UserProfile>> {
+  return run(async () => {
+    const rows = await q<{ id: number; name: string; username: string; role: Role; active: boolean; perms: Perms; password_hash: string; locked: boolean }>(
+      "SELECT *, (locked_until IS NOT NULL AND locked_until > now()) AS locked FROM users WHERE lower(username) = lower($1)",
+      [username.trim()],
+    );
+    const u = rows[0];
+    if (!u) throw new UserError("Username ya password ghalat hai.");
+    if (u.locked) throw new UserError("Bohat ghalat koshishen. 15 minute baad try karein.");
+    if (!u.active) throw new UserError("Yeh account band hai. Maalik se baat karein.");
+    if (!(await bcrypt.compare(password, u.password_hash))) {
+      await q(
+        `UPDATE users SET failed_logins = failed_logins + 1,
+           locked_until = CASE WHEN failed_logins + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END
+         WHERE id = $1`,
+        [u.id],
+      );
+      throw new UserError("Username ya password ghalat hai.");
+    }
+    await q("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1", [u.id]);
+    await createSession(u.id);
+    return toProfile(u);
+  });
+}
+
+export async function logout(): Promise<void> {
+  await destroySession();
+}
+
+/** Pehli dafa: maalik ka account, namoona menu aur settings. Sirf jab koi maalik na ho. */
+export async function setupOwner(input: { restaurant: string; name: string; username: string; password: string }): Promise<Result<UserProfile>> {
+  return run(async () => {
+    if (input.password.length < 6) throw new UserError("Password kam az kam 6 huroof ka ho.");
+    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username 3-30 huroof (a-z, 0-9, . _ -).");
+    const hash = await bcrypt.hash(input.password, 10);
+    const id = await tx(async (c) => {
+      await c.query("LOCK TABLE users IN EXCLUSIVE MODE");
+      const n = await c.query("SELECT 1 FROM users WHERE role = 'owner'");
+      if (n.rowCount) throw new UserError("Maalik ka account pehle se bana hua hai.");
+      const r = await c.query("INSERT INTO users(name, username, password_hash, role) VALUES ($1, $2, $3, 'owner') RETURNING id", [
+        input.name.trim() || "Maalik",
+        input.username.trim(),
+        hash,
+      ]);
+      const settings: Settings = { ...DEFAULT_SETTINGS, name: input.restaurant.trim() || DEFAULT_SETTINGS.name };
+      await c.query("INSERT INTO settings(key, value) VALUES ('main', $1) ON CONFLICT (key) DO NOTHING", [settings]);
+      const cats = await c.query("SELECT 1 FROM menu_items LIMIT 1");
+      if (!cats.rowCount) {
+        for (const [i, name] of DEFAULT_MENU.categories.entries()) await c.query("INSERT INTO menu_categories(name, sort) VALUES ($1, $2) ON CONFLICT DO NOTHING", [name, i]);
+        for (const [i, it] of DEFAULT_MENU.items.entries())
+          await c.query("INSERT INTO menu_items(id, name, category, price, active, sort) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", [it.id, it.name, it.category, it.price, it.active, i]);
+      }
+      return r.rows[0].id as number;
+    });
+    await createSession(id);
+    return (await currentUser())!;
+  });
+}
+
+/* ---------------- Settings & PIN ---------------- */
+
+export async function getSettings(): Promise<Result<Settings>> {
+  return run(async () => {
+    await requireUser();
+    return loadSettings();
+  });
+}
+
+export async function saveSettings(s: Settings): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser("settings");
+    const clean: Settings = {
+      name: String(s.name ?? "").slice(0, 100),
+      address: String(s.address ?? "").slice(0, 200),
+      phone: String(s.phone ?? "").slice(0, 60),
+      footer: String(s.footer ?? "").slice(0, 200),
+      tables: (s.tables ?? []).map((t) => ({ id: Math.round(Number(t.id)), name: String(t.name).slice(0, 30) })).filter((t) => t.id > 0),
+      discountLimitType: s.discountLimitType === "pct" ? "pct" : "rs",
+      discountLimitValue: Math.max(0, Math.round(Number(s.discountLimitValue) || 0)),
+      paperWidth: s.paperWidth === 58 ? 58 : 80,
+    };
+    await q("INSERT INTO settings(key, value, updated_at) VALUES ('main', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [clean]);
+    return true as const;
+  });
+}
+
+export async function setOwnerPin(pin: string): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser("owner");
+    if (!/^\d{4,8}$/.test(pin)) throw new UserError("PIN 4 se 8 digits ka ho.");
+    const hash = await bcrypt.hash(pin, 10);
+    await q("INSERT INTO settings(key, value, updated_at) VALUES ('pin', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [{ hash }]);
+    return true as const;
+  });
+}
+
+async function pinOk(pin: string | undefined): Promise<boolean | "unset"> {
+  const r = await q<{ value: { hash?: string } }>("SELECT value FROM settings WHERE key = 'pin'");
+  const hash = r[0]?.value?.hash;
+  if (!hash) return "unset";
+  return !!pin && bcrypt.compare(pin, hash);
+}
+
+/* ---------------- Menu ---------------- */
+
+export async function getMenu(): Promise<Result<Menu>> {
+  return run(async () => {
+    await requireUser();
+    const cats = await q<{ name: string }>("SELECT name FROM menu_categories ORDER BY sort, name");
+    const items = await q<{ id: string; name: string; category: string; price: number; active: boolean }>(
+      "SELECT id, name, category, price, active FROM menu_items ORDER BY sort, name",
+    );
+    return { categories: cats.map((c) => c.name), items };
+  });
+}
+
+/** Poora menu ek saath save (maalik ka editor yahi bhejta hai). Purane bills par asar nahi: un me us waqt ki price save hai. */
+export async function saveMenu(menu: Menu): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser("menu");
+    await tx(async (c) => {
+      await c.query("DELETE FROM menu_items");
+      await c.query("DELETE FROM menu_categories");
+      const cats = Array.from(new Set(menu.categories.map((x) => String(x).trim()).filter(Boolean)));
+      for (const [i, name] of cats.entries()) await c.query("INSERT INTO menu_categories(name, sort) VALUES ($1, $2)", [name, i]);
+      for (const [i, it] of menu.items.entries()) {
+        await c.query("INSERT INTO menu_items(id, name, category, price, active, sort) VALUES ($1,$2,$3,$4,$5,$6)", [
+          String(it.id).slice(0, 60),
+          String(it.name).slice(0, 120),
+          String(it.category).slice(0, 60),
+          Math.max(0, Math.round(Number(it.price) || 0)),
+          !!it.active,
+          i,
+        ]);
+      }
+    });
+    return true as const;
+  });
+}
+
+/* ---------------- Orders ---------------- */
+
+export async function getOpenOrders(): Promise<Result<Order[]>> {
+  return run(async () => {
+    await requireUser();
+    const rows = await q(`SELECT ${ORDER_COLS} FROM orders WHERE status = 'open' ORDER BY created_at`);
+    return rows.map(toOrder);
+  });
+}
+
+export async function getOrder(id: string): Promise<Result<Order | null>> {
+  return run(async () => {
+    await requireUser();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const rows = await q(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1`, [id]);
+    return rows[0] ? toOrder(rows[0]) : null;
+  });
+}
+
+export async function createOrder(opts: { type: Order["type"]; table: number | null; tableName: string | null; items: OrderLine[] }): Promise<Result<Order>> {
+  return run(async () => {
+    const u = await requireUser();
+    const items = cleanLines(opts.items);
+    const sub = subtotalOf(items);
+    const dine = opts.type === "dine_in";
+    if (dine && !opts.table) throw new UserError("Table chunein.");
+    const rows = await q(
+      `INSERT INTO orders(type, table_id, table_name, items, subtotal, total, created_by, created_by_name)
+       VALUES ($1, $2, $3, $4, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
+      [dine ? "dine_in" : "takeaway", dine ? opts.table : null, dine ? opts.tableName : null, JSON.stringify(items), sub, Number(u.uid), u.name],
+    );
+    return toOrder(rows[0]);
+  });
+}
+
+export async function setOrderItems(id: string, items: OrderLine[]): Promise<Result<Order>> {
+  return run(async () => {
+    await requireUser();
+    const clean = cleanLines(items);
+    const sub = subtotalOf(clean);
+    const rows = await q(`UPDATE orders SET items = $2, subtotal = $3, total = $3 WHERE id = $1 AND status = 'open' RETURNING ${ORDER_COLS}`, [id, JSON.stringify(clean), sub]);
+    if (!rows[0]) throw new UserError("Yeh order ab open nahi (bill ho chuka ya cancel).");
+    return toOrder(rows[0]);
+  });
+}
+
+export async function moveOrderTable(id: string, table: number, tableName: string): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser();
+    await q("UPDATE orders SET table_id = $2, table_name = $3 WHERE id = $1 AND status = 'open' AND type = 'dine_in'", [id, table, tableName]);
+    return true as const;
+  });
+}
+
+export async function cancelOrder(id: string): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser();
+    await q("UPDATE orders SET status = 'cancelled', closed_at = now() WHERE id = $1 AND status = 'open'", [id]);
+    return true as const;
+  });
+}
+
+/**
+ * Bill paid: server khud hisaab dobara lagata hai, discount ki had aur PIN check karta hai,
+ * aur bill number (YYMMDD-001, roz 1 se) usi transaction me banata hai, is liye kabhi takrata nahi.
+ */
+export async function payOrder(id: string, input: PayInput & { pin?: string }): Promise<Result<Order>> {
+  return run(async () => {
+    const u = await requireUser();
+    const settings = await loadSettings();
+    return tx(async (c) => {
+      const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+      if (!r.rows[0]) throw new UserError("Order nahi mila.");
+      const order = toOrder(r.rows[0]);
+      if (order.status !== "open") throw new UserError("Yeh bill pehle hi band ho chuka hai.");
+      if (order.items.length === 0) throw new UserError("Order me koi item nahi.");
+      const subtotal = subtotalOf(order.items);
+      const calc = computePayment(subtotal, input, settings);
+      if (calc.error) throw new UserError(calc.error);
+      if (calc.finalDiscount > 0 && calc.overLimit && !can(u, "discountNoLimit")) {
+        const ok = await pinOk(input.pin);
+        if (ok === "unset") throw new UserError("Maalik ne abhi PIN set nahi kiya (Settings).");
+        if (!ok) throw new UserError("PIN ghalat hai.");
+      }
+      const n = await c.query(
+        `INSERT INTO bill_counters(day, last) VALUES (to_char(now(), 'YYMMDD'), 1)
+         ON CONFLICT (day) DO UPDATE SET last = bill_counters.last + 1
+         RETURNING day, last`,
+      );
+      const billNo = `${n.rows[0].day}-${String(n.rows[0].last).padStart(3, "0")}`;
+      const up = await c.query(
+        `UPDATE orders SET status = 'paid', bill_no = $2, subtotal = $3, discount = $4, short_paid = $5, total = $6,
+           payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10
+         WHERE id = $1 RETURNING ${ORDER_COLS}`,
+        [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid)],
+      );
+      return toOrder(up.rows[0]);
+    });
+  });
+}
+
+export async function voidOrder(id: string, reason: string): Promise<Result<Order>> {
+  return run(async () => {
+    const u = await requireUser("voidBill");
+    if (!reason.trim()) throw new UserError("Wajah likhna zaroori hai.");
+    const rows = await q(
+      `UPDATE orders SET status = 'void', void_reason = $2, voided_at = now(), voided_by = $3
+        WHERE id = $1 AND status = 'paid' RETURNING ${ORDER_COLS}`,
+      [id, reason.trim().slice(0, 300), Number(u.uid)],
+    );
+    if (!rows[0]) throw new UserError("Sirf paid bill void ho sakta hai.");
+    return toOrder(rows[0]);
+  });
+}
+
+/* ---------------- Reports ---------------- */
+
+type SumRow = { day: string; bills: string; sales: string; dine: string; take: string; disc: string; voids: string; void_total: string };
+
+/** Roz ka hisaab seedha orders table se (PostgreSQL ke liye yeh tez hai). */
+async function summaries(from: string, to: string): Promise<DailySummary[]> {
+  const base = await q<SumRow>(
+    `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day,
+            count(*) FILTER (WHERE status = 'paid') AS bills,
+            coalesce(sum(total) FILTER (WHERE status = 'paid'), 0) AS sales,
+            coalesce(sum(total) FILTER (WHERE status = 'paid' AND type = 'dine_in'), 0) AS dine,
+            coalesce(sum(total) FILTER (WHERE status = 'paid' AND type = 'takeaway'), 0) AS take,
+            coalesce(sum(discount) FILTER (WHERE status = 'paid'), 0) AS disc,
+            count(*) FILTER (WHERE status = 'void') AS voids,
+            coalesce(sum(total) FILTER (WHERE status = 'void'), 0) AS void_total
+       FROM orders
+      WHERE status IN ('paid', 'void') AND closed_at >= $1::date AND closed_at < $2::date + 1
+      GROUP BY 1 ORDER BY 1`,
+    [from, to],
+  );
+  const pays = await q<{ day: string; method: string; amount: string }>(
+    `SELECT to_char(o.closed_at, 'YYYY-MM-DD') AS day, p->>'method' AS method, sum((p->>'amount')::int) AS amount
+       FROM orders o, jsonb_array_elements(o.payments) p
+      WHERE o.status = 'paid' AND o.closed_at >= $1::date AND o.closed_at < $2::date + 1
+      GROUP BY 1, 2`,
+    [from, to],
+  );
+  const change = await q<{ day: string; change: string }>(
+    `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day, sum(change) AS change FROM orders
+      WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $2::date + 1 GROUP BY 1`,
+    [from, to],
+  );
+  const items = await q<{ day: string; item_id: string; name: string; qty: string }>(
+    `SELECT to_char(o.closed_at, 'YYYY-MM-DD') AS day, l->>'itemId' AS item_id, max(l->>'name') AS name, sum((l->>'qty')::int) AS qty
+       FROM orders o, jsonb_array_elements(o.items) l
+      WHERE o.status = 'paid' AND o.closed_at >= $1::date AND o.closed_at < $2::date + 1
+      GROUP BY 1, 2`,
+    [from, to],
+  );
+  return base.map((b) => {
+    const s: DailySummary = {
+      date: b.day,
+      totalSales: Number(b.sales),
+      billCount: Number(b.bills),
+      dineIn: Number(b.dine),
+      takeaway: Number(b.take),
+      discount: Number(b.disc),
+      cash: 0,
+      card: 0,
+      jazzcash: 0,
+      easypaisa: 0,
+      voidCount: Number(b.voids),
+      voidTotal: Number(b.void_total),
+      items: {},
+      itemNames: {},
+    };
+    for (const p of pays) if (p.day === b.day && p.method in s) (s as unknown as Record<string, number>)[p.method] += Number(p.amount);
+    s.cash -= Number(change.find((c) => c.day === b.day)?.change ?? 0);
+    for (const it of items)
+      if (it.day === b.day) {
+        s.items[it.item_id] = Number(it.qty);
+        s.itemNames![it.item_id] = it.name;
+      }
+    return s;
+  });
+}
+
+export async function getSummaryRange(from: string, to: string): Promise<Result<DailySummary[]>> {
+  return run(async () => {
+    const u = await requireUser();
+    if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("Is kaam ki ijazat nahi");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Tareekh ghalat hai.");
+    return summaries(from, to);
+  });
+}
+
+export async function listBills(opts: { from: string; to: string; status: "paid" | "void" | "all"; offset: number; limit: number }): Promise<Result<Order[]>> {
+  return run(async () => {
+    await requireUser("reports");
+    const statuses = opts.status === "all" ? ["paid", "void"] : [opts.status];
+    const lim = Math.min(Math.max(1, opts.limit), 5000);
+    const rows = await q(
+      `SELECT ${ORDER_COLS} FROM orders
+        WHERE status = ANY($1) AND closed_at >= $2::date AND closed_at < $3::date + 1
+        ORDER BY closed_at DESC OFFSET $4 LIMIT $5`,
+      [statuses, opts.from, opts.to, Math.max(0, opts.offset), lim],
+    );
+    return rows.map(toOrder);
+  });
+}
+
+/* ---------------- Users ---------------- */
+
+export async function listUsers(): Promise<Result<UserProfile[]>> {
+  return run(async () => {
+    await requireUser("owner");
+    const rows = await q<{ id: number; name: string; username: string; role: Role; active: boolean; perms: Perms }>(
+      "SELECT id, name, username, role, active, perms FROM users ORDER BY (role = 'owner') DESC, name",
+    );
+    return rows.map(toProfile);
+  });
+}
+
+export async function createUser(input: { name: string; username: string; password: string; role: Role; perms: Perms }): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser("owner");
+    if (input.password.length < 6) throw new UserError("Password kam az kam 6 huroof.");
+    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username 3-30 huroof (a-z, 0-9, . _ -).");
+    const hash = await bcrypt.hash(input.password, 10);
+    await q("INSERT INTO users(name, username, password_hash, role, perms) VALUES ($1, $2, $3, $4, $5)", [
+      input.name.trim(),
+      input.username.trim(),
+      hash,
+      input.role === "owner" ? "owner" : "cashier",
+      input.role === "owner" ? {} : input.perms,
+    ]);
+    return true as const;
+  });
+}
+
+export async function updateUser(uid: string, patch: { name: string; role: Role; active: boolean; perms: Perms; password?: string }): Promise<Result<true>> {
+  return run(async () => {
+    const me = await requireUser("owner");
+    const self = me.uid === uid;
+    // Maalik khud ko staff ya band nahi kar sakta (lock-out se bachao)
+    const role = self ? "owner" : patch.role === "owner" ? "owner" : "cashier";
+    const active = self ? true : !!patch.active;
+    await q("UPDATE users SET name = $2, role = $3, active = $4, perms = $5 WHERE id = $1", [Number(uid), patch.name.trim(), role, active, role === "owner" ? {} : patch.perms]);
+    if (patch.password) {
+      if (patch.password.length < 6) throw new UserError("Password kam az kam 6 huroof.");
+      await q("UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1", [Number(uid), await bcrypt.hash(patch.password, 10)]);
+    }
+    if (!active) await q("DELETE FROM sessions WHERE user_id = $1", [Number(uid)]);
+    return true as const;
+  });
+}
+
+/** "Aaj" ki tareekh server (restaurant) ke waqt ke hisaab se */
+export async function getToday(): Promise<Result<string>> {
+  return run(async () => {
+    const r = await q<{ d: string }>("SELECT to_char(now(), 'YYYY-MM-DD') AS d");
+    return r[0].d;
+  });
+}
