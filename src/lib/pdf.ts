@@ -1,7 +1,7 @@
 "use client";
 import type { DailySummary, Order } from "./types";
 import { num } from "./money";
-import { fmtDateTime } from "./dates";
+import { dayKey, fmtDateTime } from "./dates";
 
 async function load() {
   const { jsPDF } = await import("jspdf");
@@ -101,5 +101,5 @@ export async function exportMenuPdf(opts: { restaurant: string; address?: string
     });
     y = lastY(d) + 6;
   }
-  d.save(`menu_${new Date().toISOString().slice(0, 10)}.pdf`);
+  d.save(`menu_${dayKey()}.pdf`);
 }
