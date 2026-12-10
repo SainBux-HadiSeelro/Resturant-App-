@@ -1,0 +1,283 @@
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+  Timestamp,
+  where,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
+} from "firebase/firestore";
+import { FileDown } from "lucide-react";
+import { RequirePerm } from "@/components/AppShell";
+import { Stat } from "@/components/Stat";
+import { Button } from "@/components/ui/button";
+import { Input, Label, Select } from "@/components/ui/input";
+import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
+import { useMenu, useSettings } from "@/lib/hooks";
+import { ordersCol, toOrder } from "@/lib/orders";
+import { addDays, dayKey, fmtDateTime, parseDayKey } from "@/lib/dates";
+import { num, rs } from "@/lib/money";
+import { exportBillsPdf, exportSummaryPdf } from "@/lib/pdf";
+import type { Order } from "@/lib/types";
+import { cn } from "@/lib/cn";
+
+const PAGE = 50;
+
+export default function ReportsPage() {
+  return (
+    <RequirePerm perm="reports">
+      <Reports />
+    </RequirePerm>
+  );
+}
+
+function rangeConstraints(from: string, to: string, status: string): QueryConstraint[] {
+  const c: QueryConstraint[] = [];
+  if (status !== "all") c.push(where("status", "==", status));
+  c.push(where("closedAt", ">=", Timestamp.fromDate(parseDayKey(from))));
+  c.push(where("closedAt", "<", Timestamp.fromDate(addDays(parseDayKey(to), 1))));
+  c.push(orderBy("closedAt", "desc"));
+  return c;
+}
+
+function Reports() {
+  const today = dayKey();
+  const [from, setFrom] = useState(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
+  const [to, setTo] = useState(today);
+  const [tab, setTab] = useState<"summary" | "bills">("summary");
+  const { settings } = useSettings();
+  const { menu } = useMenu();
+  const days = useSummaryRange(from, to);
+  const total = useMemo(() => mergeSummaries(days), [days]);
+  const names = useMemo(() => ({ ...Object.fromEntries(menu.items.map((i) => [i.id, i.name])), ...(total.itemNames ?? {}) }), [menu.items, total]);
+  const [pdfBusy, setPdfBusy] = useState(false);
+
+  const presets: [string, () => void][] = [
+    ["Aaj", () => (setFrom(today), setTo(today))],
+    ["Kal", () => { const y = dayKey(addDays(new Date(), -1)); setFrom(y); setTo(y); }],
+    ["7 din", () => (setFrom(dayKey(addDays(new Date(), -6))), setTo(today))],
+    ["Is mahine", () => (setFrom(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1))), setTo(today))],
+    ["Pichla mahina", () => {
+      const n = new Date();
+      setFrom(dayKey(new Date(n.getFullYear(), n.getMonth() - 1, 1)));
+      setTo(dayKey(new Date(n.getFullYear(), n.getMonth(), 0)));
+    }],
+  ];
+
+  async function billsPdf() {
+    setPdfBusy(true);
+    try {
+      const snap = await getDocs(query(ordersCol(), ...rangeConstraints(from, to, "all")));
+      const bills = snap.docs.map((d) => toOrder(d.id, d.data())).filter((o) => o.status === "paid" || o.status === "void").reverse();
+      await exportBillsPdf({ restaurant: settings.name, from, to, bills });
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4">
+      <h1 className="text-xl font-semibold">Reports</h1>
+      <Card>
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <div>
+            <Label>Se</Label>
+            <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          </div>
+          <div>
+            <Label>Tak</Label>
+            <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {presets.map(([l, f]) => (
+              <Button key={l} variant="outline" size="sm" onClick={f}>
+                {l}
+              </Button>
+            ))}
+          </div>
+          <div className="ml-auto flex gap-2">
+            <Button variant="secondary" onClick={() => exportSummaryPdf({ restaurant: settings.name, from, to, days, total, names })}>
+              <FileDown className="h-4 w-4" /> Summary PDF
+            </Button>
+            <Button variant="secondary" disabled={pdfBusy} onClick={billsPdf} title="Is muddat ke saare bills (zyada reads lagti hain)">
+              <FileDown className="h-4 w-4" /> {pdfBusy ? "Ban rahi hai…" : "Bills PDF"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex gap-1 border-b border-stone-200">
+        {(["summary", "bills"] as const).map((t) => (
+          <button key={t} onClick={() => setTab(t)} className={cn("-mb-px border-b-2 px-4 py-2 text-sm font-medium", tab === t ? "border-orange-600 text-orange-700" : "border-transparent text-stone-500")}>
+            {t === "summary" ? "Summary" : "Bills"}
+          </button>
+        ))}
+      </div>
+
+      {tab === "summary" ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat label="Kul sale" value={rs(total.totalSales)} sub={`${total.billCount} bills`} className="border-orange-300 bg-orange-50" />
+            <Stat label="Cash" value={rs(total.cash)} />
+            <Stat label="Card / online" value={rs(total.card + total.jazzcash + total.easypaisa)} sub={`Card ${num(total.card)} · JC ${num(total.jazzcash)} · EP ${num(total.easypaisa)}`} />
+            <Stat label="Discount" value={rs(total.discount)} sub={total.voidCount ? `${total.voidCount} void (${rs(total.voidTotal)})` : undefined} />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card className="overflow-x-auto lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Roz ka hisaab</CardTitle>
+              </CardHeader>
+              <table className="w-full text-sm tabular-nums">
+                <thead className="bg-stone-50 text-left text-stone-500">
+                  <tr>
+                    {["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Card/online", "Discount"].map((h) => (
+                      <th key={h} className="px-3 py-2 font-medium">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {days.length === 0 && (
+                    <tr><td colSpan={8} className="px-3 py-4 text-stone-500">Is muddat me koi sale nahi.</td></tr>
+                  )}
+                  {days.map((s) => (
+                    <tr key={s.date}>
+                      <td className="px-3 py-2">{s.date}</td>
+                      <td className="px-3 py-2">{s.billCount}</td>
+                      <td className="px-3 py-2 font-medium">{num(s.totalSales)}</td>
+                      <td className="px-3 py-2">{num(s.dineIn)}</td>
+                      <td className="px-3 py-2">{num(s.takeaway)}</td>
+                      <td className="px-3 py-2">{num(s.cash)}</td>
+                      <td className="px-3 py-2">{num(s.card + s.jazzcash + s.easypaisa)}</td>
+                      <td className="px-3 py-2">{num(s.discount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Item-wise ginti</CardTitle>
+              </CardHeader>
+              <div className="max-h-[28rem] divide-y divide-stone-100 overflow-y-auto text-sm">
+                {Object.entries(total.items)
+                  .filter(([, q]) => q > 0)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([id, q]) => (
+                    <div key={id} className="flex justify-between px-4 py-1.5">
+                      <span>{names[id] ?? id}</span>
+                      <span className="tabular-nums">{q}</span>
+                    </div>
+                  ))}
+              </div>
+            </Card>
+          </div>
+        </>
+      ) : (
+        <BillsList from={from} to={to} />
+      )}
+    </div>
+  );
+}
+
+function BillsList({ from, to }: { from: string; to: string }) {
+  const [status, setStatus] = useState("paid");
+  const [bills, setBills] = useState<Order[]>([]);
+  const [cursor, setCursor] = useState<QueryDocumentSnapshot | null>(null);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (after: QueryDocumentSnapshot | null) => {
+      setLoading(true);
+      setErr(null);
+      try {
+        const c = rangeConstraints(from, to, status);
+        const snap = await getDocs(query(ordersCol(), ...c, ...(after ? [startAfter(after)] : []), limit(PAGE)));
+        const list = snap.docs.map((d) => toOrder(d.id, d.data()));
+        setBills((b) => (after ? [...b, ...list] : list));
+        setCursor(snap.docs[snap.docs.length - 1] ?? null);
+        setMore(snap.docs.length === PAGE);
+      } catch (e) {
+        setErr(String((e as Error).message).includes("index") ? "Firestore index abhi ban raha hai, thodi der baad koshish karein (SETUP.md: firebase deploy --only firestore:indexes)." : (e as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [from, to, status],
+  );
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load(null);
+  }, [load]);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Bills</CardTitle>
+        <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="paid">Paid</option>
+          <option value="void">Void</option>
+          <option value="all">Sab</option>
+        </Select>
+      </CardHeader>
+      {err && <p className="p-4 text-sm text-red-600">{err}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <thead className="bg-stone-50 text-left text-stone-500">
+            <tr>
+              {["Bill", "Waqt", "Table", "Items", "Discount", "Total", "Payment", ""].map((h) => (
+                <th key={h} className="px-3 py-2 font-medium">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-100">
+            {bills.map((b) => (
+              <tr key={b.id} className={cn(b.status === "void" && "bg-red-50 text-stone-500")}>
+                <td className="px-3 py-2 font-medium">{b.billNo ?? "—"}</td>
+                <td className="whitespace-nowrap px-3 py-2">{b.closedAt ? fmtDateTime(b.closedAt.toDate()) : ""}</td>
+                <td className="px-3 py-2">{b.type === "takeaway" ? "Takeaway" : (b.tableName ?? b.table)}</td>
+                <td className="max-w-xs truncate px-3 py-2" title={b.items.map((l) => `${l.qty}× ${l.name}`).join(", ")}>
+                  {b.items.map((l) => `${l.qty}× ${l.name}`).join(", ")}
+                </td>
+                <td className="px-3 py-2">{b.discount ? num(b.discount) : ""}</td>
+                <td className="px-3 py-2 font-medium">{num(b.total)}</td>
+                <td className="px-3 py-2">{b.payments.map((p) => p.method).join(" + ")}</td>
+                <td className="px-3 py-2">
+                  {b.status === "void" ? (
+                    <Badge className="bg-red-100 text-red-800" title={b.voidReason ?? ""}>Void</Badge>
+                  ) : b.status === "cancelled" ? (
+                    <Badge className="bg-stone-100">Cancel</Badge>
+                  ) : (
+                    <Link className="text-orange-700 hover:underline" href={`/bill/?id=${b.id}`}>
+                      Kholein
+                    </Link>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {!loading && bills.length === 0 && (
+              <tr><td colSpan={8} className="px-3 py-4 text-stone-500">Koi bill nahi.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="p-3 text-center">
+        {loading ? (
+          <span className="text-sm text-stone-500">Load ho raha hai…</span>
+        ) : more ? (
+          <Button variant="outline" onClick={() => load(cursor)}>
+            Aur {PAGE} bills
+          </Button>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
