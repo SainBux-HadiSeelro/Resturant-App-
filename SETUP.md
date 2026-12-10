@@ -1,37 +1,37 @@
-# Setup (Windows, isi PC par)
+# Setup (Windows, on this PC)
 
-Yeh app Mandi App ki tarah chalti hai: Next.js khud server hai aur data **PostgreSQL** me isi PC par rehta hai. Internet ki zaroorat nahi.
+The app runs like the Mandi App: Next.js is the server and the data lives in **PostgreSQL** on this PC. No internet is needed.
 
-## Pehli dafa (ek hi dafa)
-1. PostgreSQL pehle se is PC par hai (Mandi App wala). Naya install nahi chahiye.
-2. Is folder me `.env.example` ko copy kar ke `.env` banayein aur `APNA_PASSWORD` ki jagah PostgreSQL ka password likhein (wahi jo Mandi App ki `.env` me hai).
-   Database ka naam `restaurant` hai, Mandi ka `mandi`. Dono ka data alag rehta hai.
-3. Terminal me:
+## First time (once)
+1. PostgreSQL is already installed on this PC (used by the Mandi App). No new install is needed.
+2. Copy `.env.example` to `.env` and replace `YOUR_PASSWORD`/user with your PostgreSQL credentials (the same as in the Mandi App's `.env`).
+   The database is called `restaurant`; the Mandi App uses `mandi`. Their data stays separate.
+3. In a terminal:
    ```
    npm install
    npm run db:migrate
    npm run build
    ```
-4. `start-restaurant.bat` par double-click. Browser me http://localhost:3002 khulega.
-5. Pehli dafa "Pehli dafa setup" page aayega: restaurant ka naam, aapka naam, username, password. Yeh maalik ka account hai.
-6. Settings me address, phone, footer, tables, discount ki had aur **maalik ka PIN** set kar ke Save karein. Menu screen se apna menu bharein.
-7. Users screen se cashier ka account (username + password) banayein aur us ki ijazat chunein.
+4. Double-click `start-restaurant.bat`. The browser opens http://localhost:3002.
+5. On first run you see "First-time setup": enter the restaurant name, your name, a username and a password. This is the owner account.
+6. In Settings, set the address, phone, footer, tables, discount limit and the **owner PIN**, then Save. Fill in your menu from the Menu screen.
+7. Create cashier accounts (username + password) from the Users screen and choose their permissions.
 
-## Roz ka kaam
-- `start-restaurant.bat` par double-click (ya Windows startup me shortcut rakh dein).
-- Mandi App port 3000 par aur Restaurant POS port 3002 par, dono saath chal sakte hain.
+## Daily use
+- Double-click `start-restaurant.bat` (or put a shortcut in Windows Startup).
+- The Mandi App runs on port 3000 and Restaurant POS on port 3002; both can run together.
 
-## Phone / doosre computer se
-Yeh PC on ho aur phone usi WiFi par ho. Phone ke browser me `http://<is-PC-ka-IP>:3002` kholein (IP: `ipconfig` me "IPv4 Address"). Windows Firewall pehli dafa ijazat maange to "Private network" allow karein.
+## From a phone or another computer
+This PC must be on, and the phone on the same WiFi. Open `http://<this-PC's-IP>:3002` in the phone's browser (find the IP with `ipconfig`, "IPv4 Address"). If Windows Firewall asks the first time, allow "Private networks".
 
 ## Thermal printer (80mm)
-1. Printer ka Windows driver install, **Default printer**, paper 80mm aur margins zero.
-2. Bina popup print ke liye Chrome shortcut (Target):
+1. Install the printer's Windows driver, set it as the **default printer**, paper 80mm and margins zero.
+2. For one-click printing without a dialog, create a Chrome shortcut with this Target:
    ```
    "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --app=http://localhost:3002
    ```
-   Is se pehle Chrome ki saari windows band karein. 58mm printer ho to Settings me paper 58mm chunein.
+   Close all Chrome windows before using it. For a 58mm printer, choose 58mm paper in Settings.
 
 ## Backup
-Har hafte `backup-restaurant.bat` chalayein. File `backups\` folder me banti hai; use USB ya Google Drive me bhi rakhein.
-Wapis lane ke liye: `pg_restore -d "<DATABASE_URL>" -c backups\<file>.backup`
+Run `backup-restaurant.bat` every week. The file is created in the `backups\` folder; also copy it to a USB drive or Google Drive.
+To restore: `pg_restore -d "<DATABASE_URL>" -c backups\<file>.backup`

@@ -58,8 +58,8 @@ export function Receipt({ order, settings }: { order: Order; settings: Settings 
       {order.payments.map((p, i) => (
         <Row key={i} l={PAY_METHODS[p.method]} r={num(p.amount)} />
       ))}
-      {order.payments.length > 0 && <Row l="Mila" r={num(order.received)} />}
-      {cashPaid > 0 && <Row l="Wapsi" r={num(order.change)} />}
+      {order.payments.length > 0 && <Row l="Received" r={num(order.received)} />}
+      {cashPaid > 0 && <Row l="Change" r={num(order.change)} />}
       {hr}
       <div style={{ textAlign: "center", marginTop: 4 }}>{settings.footer}</div>
       <div style={{ height: 8 }} />

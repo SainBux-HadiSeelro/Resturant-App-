@@ -20,7 +20,7 @@ export function PinDialog({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onClose={onClose} title="Maalik ka PIN">
+    <Dialog open={open} onClose={onClose} title="Owner PIN">
       <form
         className="space-y-3"
         onSubmit={async (e) => {
@@ -39,7 +39,7 @@ export function PinDialog({
         <Input autoFocus type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" />
         {err && <p className="text-sm text-red-600">{err}</p>}
         <Button type="submit" className="w-full" disabled={busy || !pin}>
-          Manzoor
+          Approve
         </Button>
       </form>
     </Dialog>

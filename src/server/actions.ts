@@ -21,9 +21,9 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
     if (e instanceof AuthError) return { ok: false, error: e.message };
     const msg = (e as Error).message ?? String(e);
     console.error("[action]", msg);
-    if (msg.includes("orders_one_open_per_table")) return { ok: false, error: "Is table par pehle se order chal raha hai." };
-    if (msg.includes("users_username_key")) return { ok: false, error: "Yeh username pehle se mojood hai." };
-    if (msg.includes("ECONNREFUSED")) return { ok: false, error: "Database se rabta nahi (PostgreSQL chal raha hai?)." };
+    if (msg.includes("orders_one_open_per_table")) return { ok: false, error: "This table already has an open order." };
+    if (msg.includes("users_username_key")) return { ok: false, error: "This username is already taken." };
+    if (msg.includes("ECONNREFUSED")) return { ok: false, error: "Cannot reach the database (is PostgreSQL running?)." };
     return { ok: false, error: msg };
   }
 }
@@ -64,9 +64,9 @@ export async function login(username: string, password: string): Promise<Result<
       [username.trim()],
     );
     const u = rows[0];
-    if (!u) throw new UserError("Username ya password ghalat hai.");
-    if (u.locked) throw new UserError("Bohat ghalat koshishen. 15 minute baad try karein.");
-    if (!u.active) throw new UserError("Yeh account band hai. Maalik se baat karein.");
+    if (!u) throw new UserError("Wrong username or password.");
+    if (u.locked) throw new UserError("Too many failed attempts. Try again in 15 minutes.");
+    if (!u.active) throw new UserError("This account is disabled. Please contact the owner.");
     if (!(await bcrypt.compare(password, u.password_hash))) {
       await q(
         `UPDATE users SET failed_logins = failed_logins + 1,
@@ -74,7 +74,7 @@ export async function login(username: string, password: string): Promise<Result<
          WHERE id = $1`,
         [u.id],
       );
-      throw new UserError("Username ya password ghalat hai.");
+      throw new UserError("Wrong username or password.");
     }
     await q("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1", [u.id]);
     await createSession(u.id);
@@ -89,15 +89,15 @@ export async function logout(): Promise<void> {
 /** Pehli dafa: maalik ka account, namoona menu aur settings. Sirf jab koi maalik na ho. */
 export async function setupOwner(input: { restaurant: string; name: string; username: string; password: string }): Promise<Result<UserProfile>> {
   return run(async () => {
-    if (input.password.length < 6) throw new UserError("Password kam az kam 6 huroof ka ho.");
-    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username 3-30 huroof (a-z, 0-9, . _ -).");
+    if (input.password.length < 6) throw new UserError("Password must be at least 6 characters.");
+    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username must be 3-30 characters (a-z, 0-9, . _ -).");
     const hash = await bcrypt.hash(input.password, 10);
     const id = await tx(async (c) => {
       await c.query("LOCK TABLE users IN EXCLUSIVE MODE");
       const n = await c.query("SELECT 1 FROM users WHERE role = 'owner'");
-      if (n.rowCount) throw new UserError("Maalik ka account pehle se bana hua hai.");
+      if (n.rowCount) throw new UserError("The owner account already exists.");
       const r = await c.query("INSERT INTO users(name, username, password_hash, role) VALUES ($1, $2, $3, 'owner') RETURNING id", [
-        input.name.trim() || "Maalik",
+        input.name.trim() || "Owner",
         input.username.trim(),
         hash,
       ]);
@@ -146,7 +146,7 @@ export async function saveSettings(s: Settings): Promise<Result<true>> {
 export async function setOwnerPin(pin: string): Promise<Result<true>> {
   return run(async () => {
     await requireUser("owner");
-    if (!/^\d{4,8}$/.test(pin)) throw new UserError("PIN 4 se 8 digits ka ho.");
+    if (!/^\d{4,8}$/.test(pin)) throw new UserError("PIN must be 4 to 8 digits.");
     const hash = await bcrypt.hash(pin, 10);
     await q("INSERT INTO settings(key, value, updated_at) VALUES ('pin', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [{ hash }]);
     return true as const;
@@ -222,7 +222,7 @@ export async function createOrder(opts: { type: Order["type"]; table: number | n
     const items = cleanLines(opts.items);
     const sub = subtotalOf(items);
     const dine = opts.type === "dine_in";
-    if (dine && !opts.table) throw new UserError("Table chunein.");
+    if (dine && !opts.table) throw new UserError("Choose a table.");
     const rows = await q(
       `INSERT INTO orders(type, table_id, table_name, items, subtotal, total, created_by, created_by_name)
        VALUES ($1, $2, $3, $4, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
@@ -238,7 +238,7 @@ export async function setOrderItems(id: string, items: OrderLine[]): Promise<Res
     const clean = cleanLines(items);
     const sub = subtotalOf(clean);
     const rows = await q(`UPDATE orders SET items = $2, subtotal = $3, total = $3 WHERE id = $1 AND status = 'open' RETURNING ${ORDER_COLS}`, [id, JSON.stringify(clean), sub]);
-    if (!rows[0]) throw new UserError("Yeh order ab open nahi (bill ho chuka ya cancel).");
+    if (!rows[0]) throw new UserError("This order is no longer open (already billed or cancelled).");
     return toOrder(rows[0]);
   });
 }
@@ -269,17 +269,17 @@ export async function payOrder(id: string, input: PayInput & { pin?: string }): 
     const settings = await loadSettings();
     return tx(async (c) => {
       const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
-      if (!r.rows[0]) throw new UserError("Order nahi mila.");
+      if (!r.rows[0]) throw new UserError("Order not found.");
       const order = toOrder(r.rows[0]);
-      if (order.status !== "open") throw new UserError("Yeh bill pehle hi band ho chuka hai.");
-      if (order.items.length === 0) throw new UserError("Order me koi item nahi.");
+      if (order.status !== "open") throw new UserError("This bill is already closed.");
+      if (order.items.length === 0) throw new UserError("The order has no items.");
       const subtotal = subtotalOf(order.items);
       const calc = computePayment(subtotal, input, settings);
       if (calc.error) throw new UserError(calc.error);
       if (calc.finalDiscount > 0 && calc.overLimit && !can(u, "discountNoLimit")) {
         const ok = await pinOk(input.pin);
-        if (ok === "unset") throw new UserError("Maalik ne abhi PIN set nahi kiya (Settings).");
-        if (!ok) throw new UserError("PIN ghalat hai.");
+        if (ok === "unset") throw new UserError("The owner has not set a PIN yet (Settings).");
+        if (!ok) throw new UserError("Wrong PIN.");
       }
       const n = await c.query(
         `INSERT INTO bill_counters(day, last) VALUES (to_char(now(), 'YYMMDD'), 1)
@@ -301,13 +301,13 @@ export async function payOrder(id: string, input: PayInput & { pin?: string }): 
 export async function voidOrder(id: string, reason: string): Promise<Result<Order>> {
   return run(async () => {
     const u = await requireUser("voidBill");
-    if (!reason.trim()) throw new UserError("Wajah likhna zaroori hai.");
+    if (!reason.trim()) throw new UserError("A reason is required.");
     const rows = await q(
       `UPDATE orders SET status = 'void', void_reason = $2, voided_at = now(), voided_by = $3
         WHERE id = $1 AND status = 'paid' RETURNING ${ORDER_COLS}`,
       [id, reason.trim().slice(0, 300), Number(u.uid)],
     );
-    if (!rows[0]) throw new UserError("Sirf paid bill void ho sakta hai.");
+    if (!rows[0]) throw new UserError("Only a paid bill can be voided.");
     return toOrder(rows[0]);
   });
 }
@@ -316,7 +316,7 @@ export async function voidOrder(id: string, reason: string): Promise<Result<Orde
 
 type SumRow = { day: string; bills: string; sales: string; dine: string; take: string; disc: string; voids: string; void_total: string };
 
-/** Roz ka hisaab seedha orders table se (PostgreSQL ke liye yeh tez hai). */
+/** Daily breakdown seedha orders table se (PostgreSQL ke liye yeh tez hai). */
 async function summaries(from: string, to: string): Promise<DailySummary[]> {
   const base = await q<SumRow>(
     `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day,
@@ -382,8 +382,8 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
 export async function getSummaryRange(from: string, to: string): Promise<Result<DailySummary[]>> {
   return run(async () => {
     const u = await requireUser();
-    if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("Is kaam ki ijazat nahi");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Tareekh ghalat hai.");
+    if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("You don't have permission for this");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Invalid date.");
     return summaries(from, to);
   });
 }
@@ -418,8 +418,8 @@ export async function listUsers(): Promise<Result<UserProfile[]>> {
 export async function createUser(input: { name: string; username: string; password: string; role: Role; perms: Perms }): Promise<Result<true>> {
   return run(async () => {
     await requireUser("owner");
-    if (input.password.length < 6) throw new UserError("Password kam az kam 6 huroof.");
-    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username 3-30 huroof (a-z, 0-9, . _ -).");
+    if (input.password.length < 6) throw new UserError("Password must be at least 6 characters.");
+    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username must be 3-30 characters (a-z, 0-9, . _ -).");
     const hash = await bcrypt.hash(input.password, 10);
     await q("INSERT INTO users(name, username, password_hash, role, perms) VALUES ($1, $2, $3, $4, $5)", [
       input.name.trim(),
@@ -441,7 +441,7 @@ export async function updateUser(uid: string, patch: { name: string; role: Role;
     const active = self ? true : !!patch.active;
     await q("UPDATE users SET name = $2, role = $3, active = $4, perms = $5 WHERE id = $1", [Number(uid), patch.name.trim(), role, active, role === "owner" ? {} : patch.perms]);
     if (patch.password) {
-      if (patch.password.length < 6) throw new UserError("Password kam az kam 6 huroof.");
+      if (patch.password.length < 6) throw new UserError("Password must be at least 6 characters.");
       await q("UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1", [Number(uid), await bcrypt.hash(patch.password, 10)]);
     }
     if (!active) await q("DELETE FROM sessions WHERE user_id = $1", [Number(uid)]);

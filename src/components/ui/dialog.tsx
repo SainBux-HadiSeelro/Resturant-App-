@@ -34,7 +34,7 @@ export function Dialog({
       >
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h3 className="font-semibold">{title}</h3>
-          <button aria-label="Band karein" className="rounded p-1 hover:bg-stone-100" onClick={onClose}>
+          <button aria-label="Close" className="rounded p-1 hover:bg-stone-100" onClick={onClose}>
             <X className="h-5 w-5" />
           </button>
         </div>

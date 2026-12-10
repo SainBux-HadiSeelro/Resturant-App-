@@ -40,11 +40,11 @@ function Reports() {
   const [pdfBusy, setPdfBusy] = useState(false);
 
   const presets: [string, () => void][] = [
-    ["Aaj", () => (setFrom(today), setTo(today))],
-    ["Kal", () => { const y = dayKey(addDays(new Date(), -1)); setFrom(y); setTo(y); }],
-    ["7 din", () => (setFrom(dayKey(addDays(new Date(), -6))), setTo(today))],
-    ["Is mahine", () => (setFrom(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1))), setTo(today))],
-    ["Pichla mahina", () => {
+    ["Today", () => (setFrom(today), setTo(today))],
+    ["Yesterday", () => { const y = dayKey(addDays(new Date(), -1)); setFrom(y); setTo(y); }],
+    ["7 days", () => (setFrom(dayKey(addDays(new Date(), -6))), setTo(today))],
+    ["This month", () => (setFrom(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1))), setTo(today))],
+    ["Last month", () => {
       const n = new Date();
       setFrom(dayKey(new Date(n.getFullYear(), n.getMonth() - 1, 1)));
       setTo(dayKey(new Date(n.getFullYear(), n.getMonth(), 0)));
@@ -67,11 +67,11 @@ function Reports() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3">
           <div>
-            <Label>Se</Label>
+            <Label>From</Label>
             <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           </div>
           <div>
-            <Label>Tak</Label>
+            <Label>To</Label>
             <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-1">
@@ -85,8 +85,8 @@ function Reports() {
             <Button variant="secondary" onClick={() => exportSummaryPdf({ restaurant: settings.name, from, to, days, total, names })}>
               <FileDown className="h-4 w-4" /> Summary PDF
             </Button>
-            <Button variant="secondary" disabled={pdfBusy} onClick={billsPdf} title="Is muddat ke saare bills (zyada reads lagti hain)">
-              <FileDown className="h-4 w-4" /> {pdfBusy ? "Ban rahi hai…" : "Bills PDF"}
+            <Button variant="secondary" disabled={pdfBusy} onClick={billsPdf} title="All bills in this period">
+              <FileDown className="h-4 w-4" /> {pdfBusy ? "Generating…" : "Bills PDF"}
             </Button>
           </div>
         </CardContent>
@@ -103,7 +103,7 @@ function Reports() {
       {tab === "summary" ? (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Kul sale" value={rs(total.totalSales)} sub={`${total.billCount} bills`} className="border-orange-300 bg-orange-50" />
+            <Stat label="Total sales" value={rs(total.totalSales)} sub={`${total.billCount} bills`} className="border-orange-300 bg-orange-50" />
             <Stat label="Cash" value={rs(total.cash)} />
             <Stat label="Card / online" value={rs(total.card + total.jazzcash + total.easypaisa)} sub={`Card ${num(total.card)} · JC ${num(total.jazzcash)} · EP ${num(total.easypaisa)}`} />
             <Stat label="Discount" value={rs(total.discount)} sub={total.voidCount ? `${total.voidCount} void (${rs(total.voidTotal)})` : undefined} />
@@ -111,7 +111,7 @@ function Reports() {
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="overflow-x-auto lg:col-span-2">
               <CardHeader>
-                <CardTitle>Roz ka hisaab</CardTitle>
+                <CardTitle>Daily breakdown</CardTitle>
               </CardHeader>
               <table className="w-full text-sm tabular-nums">
                 <thead className="bg-stone-50 text-left text-stone-500">
@@ -123,7 +123,7 @@ function Reports() {
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {days.length === 0 && (
-                    <tr><td colSpan={8} className="px-3 py-4 text-stone-500">Is muddat me koi sale nahi.</td></tr>
+                    <tr><td colSpan={8} className="px-3 py-4 text-stone-500">No sales in this period.</td></tr>
                   )}
                   {days.map((s) => (
                     <tr key={s.date}>
@@ -142,7 +142,7 @@ function Reports() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle>Item-wise ginti</CardTitle>
+                <CardTitle>Items sold</CardTitle>
               </CardHeader>
               <div className="max-h-[28rem] divide-y divide-stone-100 overflow-y-auto text-sm">
                 {Object.entries(total.items)
@@ -200,7 +200,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
         <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value as "paid" | "void" | "all")}>
           <option value="paid">Paid</option>
           <option value="void">Void</option>
-          <option value="all">Sab</option>
+          <option value="all">All</option>
         </Select>
       </CardHeader>
       {err && <p className="p-4 text-sm text-red-600">{err}</p>}
@@ -232,21 +232,21 @@ function BillsList({ from, to }: { from: string; to: string }) {
                     <Badge className="bg-stone-100">Cancel</Badge>
                   ) : (
                     <Link className="text-orange-700 hover:underline" href={`/bill/?id=${b.id}`}>
-                      Kholein
+                      Open
                     </Link>
                   )}
                 </td>
               </tr>
             ))}
             {!loading && bills.length === 0 && (
-              <tr><td colSpan={8} className="px-3 py-4 text-stone-500">Koi bill nahi.</td></tr>
+              <tr><td colSpan={8} className="px-3 py-4 text-stone-500">No bills.</td></tr>
             )}
           </tbody>
         </table>
       </div>
       <div className="p-3 text-center">
         {loading ? (
-          <span className="text-sm text-stone-500">Load ho raha hai…</span>
+          <span className="text-sm text-stone-500">Loading…</span>
         ) : more ? (
           <Button variant="outline" onClick={() => load(bills.length)}>
             Aur {PAGE} bills

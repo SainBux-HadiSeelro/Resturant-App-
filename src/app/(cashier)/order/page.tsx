@@ -126,21 +126,21 @@ function OrderScreen() {
   if (orderId && loaded && !order) {
     return (
       <div className="p-8 text-center text-stone-500">
-        Order nahi mila. <Link className="text-orange-700 underline" href="/tables/">Tables par wapis</Link>
+        Order not found. <Link className="text-orange-700 underline" href="/tables/">Back to tables</Link>
       </div>
     );
   }
   if (order && (order.status === "void" || order.status === "cancelled")) {
     return (
       <div className="p-8 text-center text-stone-500">
-        Yeh order {order.status === "void" ? "void" : "cancel"} ho chuka hai. <Link className="text-orange-700 underline" href="/tables/">Tables</Link>
+        This order has already been {order.status === "void" ? "voided" : "cancelled"}. <Link className="text-orange-700 underline" href="/tables/">Tables</Link>
       </div>
     );
   }
   if (!orderId && type === "dine_in" && table == null) {
     return (
       <div className="p-8 text-center text-stone-500">
-        Pehle table chunein. <Link className="text-orange-700 underline" href="/tables/">Tables</Link>
+        Choose a table first. <Link className="text-orange-700 underline" href="/tables/">Tables</Link>
       </div>
     );
   }
@@ -154,13 +154,13 @@ function OrderScreen() {
       </section>
       <aside className="flex min-h-[40vh] flex-col rounded-xl border border-stone-200 bg-stone-50 p-3 lg:w-96 lg:flex-none">
         <div className="mb-3 flex items-center gap-2">
-          <Link href={type === "takeaway" ? "/takeaway/" : "/tables/"} className="rounded p-1 hover:bg-stone-200" aria-label="Wapis">
+          <Link href={type === "takeaway" ? "/takeaway/" : "/tables/"} className="rounded p-1 hover:bg-stone-200" aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <h1 className="text-lg font-semibold">{title}</h1>
           {order && type === "dine_in" && (
             <button className="ml-auto flex items-center gap-1 text-sm text-stone-600 hover:underline" onClick={() => setMoveOpen(true)}>
-              <ArrowRightLeft className="h-4 w-4" /> Table badlein
+              <ArrowRightLeft className="h-4 w-4" /> Move table
             </button>
           )}
         </div>
@@ -168,7 +168,7 @@ function OrderScreen() {
           <OrderPanel lines={lines} onChange={change} readOnly={!editable} />
         </div>
         <div className="mt-3 grid grid-cols-[auto_1fr] gap-2">
-          <Button variant="outline" size="lg" disabled={!order} onClick={() => setCancelOpen(true)} title="Order cancel">
+          <Button variant="outline" size="lg" disabled={!order} onClick={() => setCancelOpen(true)} title="Cancel order">
             <XCircle className="h-5 w-5" />
           </Button>
           <Button size="lg" disabled={!order || lines.length === 0} onClick={() => order && router.push(`/bill/?id=${order.id}`)}>
@@ -177,7 +177,7 @@ function OrderScreen() {
         </div>
       </aside>
 
-      <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} title="Order kis table par le jayein?">
+      <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} title="Move order to which table?">
         <div className="grid grid-cols-4 gap-2">
           {freeTables.map((t) => (
             <Button
@@ -191,15 +191,15 @@ function OrderScreen() {
               {t.name}
             </Button>
           ))}
-          {freeTables.length === 0 && <p className="col-span-4 text-stone-500">Koi khali table nahi.</p>}
+          {freeTables.length === 0 && <p className="col-span-4 text-stone-500">No free tables.</p>}
         </div>
       </Dialog>
 
-      <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Order cancel karein?">
-        <p className="mb-4 text-stone-600">Yeh order band ho jayega aur sale me nahi jud ga. Sirf tab karein jab customer ne kuch na liya ho.</p>
+      <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel this order?">
+        <p className="mb-4 text-stone-600">This order will be closed and will not count as a sale. Only do this if the customer took nothing.</p>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => setCancelOpen(false)}>
-            Nahi
+            No
           </Button>
           <Button
             variant="destructive"
@@ -209,7 +209,7 @@ function OrderScreen() {
               router.push(type === "takeaway" ? "/takeaway/" : "/tables/");
             }}
           >
-            Haan, cancel
+            Yes, cancel
           </Button>
         </div>
       </Dialog>

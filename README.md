@@ -1,42 +1,42 @@
 # Restaurant POS
 
-Restaurant POS jo Mandi App ki tarah isi PC par chalta hai: Next.js server + PostgreSQL. Internet ki zaroorat nahi, koi monthly kharcha nahi. Maalik usi WiFi par phone se live sale dekh sakta hai.
+A restaurant point-of-sale that runs on one Windows PC, like the Mandi App: a Next.js server with a local PostgreSQL database. No internet and no monthly cost. The owner can watch live sales from a phone on the same WiFi.
 
-**Stack:** Next.js 16 (App Router, server actions) + TypeScript · PostgreSQL (`pg`, seedhi SQL) · bcrypt login + session cookie · Tailwind CSS · Recharts · jsPDF
+**Stack:** Next.js 16 (App Router, server actions) + TypeScript · PostgreSQL (`pg`, plain SQL) · bcrypt login + session cookie · Tailwind CSS · Recharts · jsPDF
 
-Setup aur deploy ke qadam: **[SETUP.md](SETUP.md)**
+Setup steps: **[SETUP.md](SETUP.md)**
 
 ## Screens
 
-| Screen | Kaun | Kaam |
+| Screen | Who | What |
 | --- | --- | --- |
-| `/login` | Sab | Username/password login |
-| `/setup` | Pehli dafa | Maalik ka account + namoona menu (sirf jab koi maalik na ho) |
-| `/tables` | Sab staff | Tables, kaun sa busy, kitna bill |
-| `/order?table=5` / `?id=…` | Sab staff | Menu se items, qty, note, table badalna, cancel |
-| `/takeaway` | Sab staff | Takeaway orders |
-| `/bill?id=…` | Sab staff | Discount, cash/card/JazzCash/Easypaisa/mix, kam paise, wapsi, 80mm print; paid bill dobara print / void |
-| `/dashboard` | Maalik + ijazat | Aaj ki sale, cash vs online vs discount, 7/30/180 din chart, top items |
-| `/reports` | Maalik + ijazat | Date range, roz ka hisaab, item-wise, bills list (50 per page), PDF export |
-| `/menu` | Maalik + ijazat | Items/categories add/edit/delete, chalu/band, Excel (CSV) import/export |
-| `/settings` | Maalik + ijazat | Naam/address/phone/footer, tables add/rename, discount had, PIN, 80/58mm |
-| `/users` | Sirf maalik | Staff accounts (username + password), har ek ki ijazat, band karna, naya password |
+| `/login` | Everyone | Username/password login |
+| `/setup` | First run | Owner account + sample menu (only while no owner exists) |
+| `/tables` | All staff | Tables, which are busy, running total |
+| `/order?table=5` / `?id=…` | All staff | Add items, qty, notes, move table, cancel |
+| `/takeaway` | All staff | Takeaway orders |
+| `/bill?id=…` | All staff | Discount, cash/card/JazzCash/Easypaisa/split, short payment, change, 80mm print; reprint / void paid bills |
+| `/dashboard` | Owner + permission | Today's sales, cash vs online vs discount, 7/30/180-day chart, top items |
+| `/reports` | Owner + permission | Date range, daily breakdown, items sold, bills list (50 per page), PDF export |
+| `/menu` | Owner + permission | Add/edit/delete items and categories, active/inactive, Excel (CSV) import/export |
+| `/settings` | Owner + permission | Name/address/phone/footer, tables, discount limit, owner PIN, 80/58mm paper |
+| `/users` | Owner only | Staff accounts (username + password), per-user permissions, disable, reset password |
 
-## Zaroori rules jo code me lage hain
+## Business rules in the code
 
-- Har kaam server action se; login aur ijazat server par check (`src/server/auth.ts`, `src/server/actions.ts`).
-- Bill number server par usi transaction me: `YYMMDD-001`, roz 1 se (`bill_counters` table). Kisi bhi device se bill banayein, number nahi takrata.
-- Paid bill cashier edit nahi kar sakta; sirf void (wajah ke saath), jise `voidBill` ijazat ho. Database trigger bill delete nahi hone deta.
-- Har bill me us waqt ki price save hoti hai; menu badalne se purane bills nahi badalte.
-- Total = Mila + Discount. Kam paise discount me jate hain. Had se zyada discount par maalik ka PIN (server par check). Hisaab browser aur server dono `src/lib/payment.ts` se.
-- Reports aur dashboard seedha `orders` table se SQL se banate hain; dashboard har 5 second taaza.
-- 5 ghalat password par account 15 minute lock; session 12 ghante.
+- Every action is a server action; login and permissions are checked on the server (`src/server/auth.ts`, `src/server/actions.ts`).
+- Bill numbers are created on the server in the same transaction: `YYMMDD-001`, restarting at 1 each day (`bill_counters` table). Bills from any device never collide.
+- A paid bill cannot be edited by the cashier; it can only be voided (with a reason) by a user with the `voidBill` permission. A database trigger prevents deleting bills.
+- Each bill stores the price at the time of sale; changing the menu never changes old bills.
+- Total = Received + Discount. A short payment is recorded as discount. A discount above the limit needs the owner's PIN (checked on the server). Browser and server share the same calculation (`src/lib/payment.ts`).
+- Reports and the dashboard are computed with SQL from the `orders` table; the dashboard refreshes every 5 seconds.
+- 5 wrong passwords lock an account for 15 minutes; sessions last 12 hours.
 
-## Folder
+## Folders
 
 ```
 db/migrations/      PostgreSQL tables (npm run db:migrate)
-src/server/         db.ts, auth.ts, actions.ts (saara backend)
+src/server/         db.ts, auth.ts, actions.ts (the whole backend)
 src/app/(cashier)/  tables, order, takeaway, bill
 src/app/(owner)/    dashboard, reports, menu, settings, users
 src/app/login, setup

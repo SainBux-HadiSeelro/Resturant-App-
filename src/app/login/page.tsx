@@ -25,7 +25,7 @@ export default function LoginPage() {
   useEffect(() => {
     needsSetup()
       .then((n) => (n ? router.replace("/setup/") : setSetup(false)))
-      .catch(() => setError("Database se rabta nahi. PostgreSQL chal raha hai?"));
+      .catch(() => setError("Cannot reach the database. Is PostgreSQL running?"));
   }, [router]);
 
   async function submit(e: React.FormEvent) {
@@ -37,7 +37,7 @@ export default function LoginPage() {
       if (!r.ok) setError(r.error);
       else await refresh();
     } catch {
-      setError("Server se rabta nahi.");
+      setError("Cannot reach the server.");
     } finally {
       setBusy(false);
     }
@@ -48,7 +48,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-sm">
         <CardContent className="p-6">
           <h1 className="mb-1 text-2xl font-semibold text-orange-700">Restaurant POS</h1>
-          <p className="mb-6 text-sm text-stone-500">Apne account se login karein</p>
+          <p className="mb-6 text-sm text-stone-500">Log in to your account</p>
           <form onSubmit={submit} className="space-y-4">
             <div>
               <Label htmlFor="username">Username</Label>
@@ -60,13 +60,13 @@ export default function LoginPage() {
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             <Button type="submit" className="w-full" size="lg" disabled={busy}>
-              {busy ? "Login ho raha hai…" : "Login"}
+              {busy ? "Logging in…" : "Login"}
             </Button>
-            <p className="text-center text-xs text-stone-500">Password bhool gaye? Maalik Users screen se naya password de sakta hai.</p>
+            <p className="text-center text-xs text-stone-500">Forgot your password? The owner can set a new one from the Users screen.</p>
           </form>
           {setup && (
             <Link href="/setup/" className="mt-4 block text-sm text-orange-800 underline">
-              Maalik ka account banayein
+              Create owner account
             </Link>
           )}
         </CardContent>

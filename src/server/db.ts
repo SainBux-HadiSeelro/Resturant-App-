@@ -7,7 +7,7 @@ export const TZ = process.env.APP_TZ || "Asia/Karachi";
 
 export function pool(): Pool {
   if (!g.__posPool) {
-    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL set nahi hai (.env dekhein)");
+    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set (see .env)");
     g.__posPool = new Pool({
       connectionString: process.env.DATABASE_URL,
       max: 10,

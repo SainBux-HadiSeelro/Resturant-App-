@@ -29,7 +29,7 @@ export function OrderPanel({
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 space-y-2 overflow-y-auto">
-        {lines.length === 0 && <p className="py-8 text-center text-stone-400">Menu se item chunein</p>}
+        {lines.length === 0 && <p className="py-8 text-center text-stone-400">Pick items from the menu</p>}
         {lines.map((l, idx) => (
           <div key={`${l.itemId}-${idx}`} className="rounded-lg border border-stone-200 bg-white p-2">
             <div className="flex items-center gap-2">
@@ -41,16 +41,16 @@ export function OrderPanel({
               </div>
               {!readOnly && (
                 <div className="flex items-center gap-1">
-                  <button aria-label="Kam" className="rounded-lg bg-stone-100 p-2 hover:bg-stone-200" onClick={() => update(idx, { qty: l.qty - 1 })}>
+                  <button aria-label="Decrease" className="rounded-lg bg-stone-100 p-2 hover:bg-stone-200" onClick={() => update(idx, { qty: l.qty - 1 })}>
                     <Minus className="h-4 w-4" />
                   </button>
                   <span className="w-7 text-center font-semibold">{l.qty}</span>
-                  <button aria-label="Zyada" className="rounded-lg bg-stone-100 p-2 hover:bg-stone-200" onClick={() => update(idx, { qty: l.qty + 1 })}>
+                  <button aria-label="Increase" className="rounded-lg bg-stone-100 p-2 hover:bg-stone-200" onClick={() => update(idx, { qty: l.qty + 1 })}>
                     <Plus className="h-4 w-4" />
                   </button>
                   <button
                     aria-label="Note"
-                    title="Note (jaise: kam mirch)"
+                    title="Note (e.g. less spicy)"
                     className="rounded-lg p-2 text-stone-500 hover:bg-stone-100"
                     onClick={() => {
                       setNoteText(l.note);
@@ -59,7 +59,7 @@ export function OrderPanel({
                   >
                     <StickyNote className="h-4 w-4" />
                   </button>
-                  <button aria-label="Hatayein" className="rounded-lg p-2 text-red-600 hover:bg-red-50" onClick={() => update(idx, null)}>
+                  <button aria-label="Remove" className="rounded-lg p-2 text-red-600 hover:bg-red-50" onClick={() => update(idx, null)}>
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
@@ -69,7 +69,7 @@ export function OrderPanel({
           </div>
         ))}
       </div>
-      <Dialog open={noteIdx !== null} onClose={() => setNoteIdx(null)} title="Item ka note">
+      <Dialog open={noteIdx !== null} onClose={() => setNoteIdx(null)} title="Item note">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -78,7 +78,7 @@ export function OrderPanel({
           }}
           className="space-y-3"
         >
-          <Input autoFocus value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Jaise: kam mirch, extra raita" />
+          <Input autoFocus value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="e.g. less spicy, extra raita" />
           <Button type="submit" className="w-full">
             Save
           </Button>

@@ -20,7 +20,7 @@ export const EMPTY_SUMMARY = (date: string): DailySummary => ({
   itemNames: {},
 });
 
-/** Roz ka hisaab (har 5 second taaza: live sale) */
+/** Daily breakdown (har 5 second taaza: live sale) */
 export function useSummaryRange(from: string, to: string, intervalMs = 5000) {
   const r = usePoll(() => getSummaryRange(from, to), `sum:${from}:${to}`, intervalMs);
   return r.data ?? [];

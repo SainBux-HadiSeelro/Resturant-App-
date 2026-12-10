@@ -11,5 +11,5 @@ export default function Home() {
     if (state.status === "signedOut") router.replace("/login/");
     if (state.status === "ready") router.replace(state.profile.role === "owner" && can(state.profile, "dashboard") ? "/dashboard/" : "/tables/");
   }, [state, router]);
-  return <div className="flex min-h-screen items-center justify-center text-stone-500">Load ho raha hai…</div>;
+  return <div className="flex min-h-screen items-center justify-center text-stone-500">Loading…</div>;
 }

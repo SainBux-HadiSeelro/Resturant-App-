@@ -30,11 +30,11 @@ export async function call<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> 
   try {
     const r = await fn();
     setConnected(true);
-    if (!r.ok && r.error === "Login zaroori hai" && typeof window !== "undefined") window.location.href = "/login/";
+    if (!r.ok && r.error === "Login required" && typeof window !== "undefined") window.location.href = "/login/";
     return r;
   } catch {
     setConnected(false);
-    return { ok: false, error: "Server se rabta nahi. Restaurant POS chal raha hai?" };
+    return { ok: false, error: "Cannot reach the server. Is Restaurant POS running?" };
   }
 }
 

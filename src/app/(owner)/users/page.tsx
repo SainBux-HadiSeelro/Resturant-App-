@@ -33,13 +33,13 @@ function Users() {
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4">
       <div className="flex items-center gap-2">
-        <h1 className="mr-auto text-xl font-semibold">Users aur access</h1>
+        <h1 className="mr-auto text-xl font-semibold">Users and access</h1>
         <Button onClick={() => setAdding(true)}>
-          <UserPlus className="h-4 w-4" /> Naya user
+          <UserPlus className="h-4 w-4" /> New user
         </Button>
       </div>
       <p className="text-sm text-stone-500">
-        Har user order le sakta hai aur bill print kar sakta hai. Baqi kaam ki ijazat yahan se dein. Maalik (owner) ke paas sab ijazat hoti hai.
+        Every user can take orders and print bills. Grant other permissions here. The owner has all permissions.
       </p>
       {msg && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{msg}</p>}
       <Card className="divide-y divide-stone-100">
@@ -47,9 +47,9 @@ function Users() {
           <div key={u.uid} className={cn("flex flex-wrap items-center gap-3 px-4 py-3", !u.active && "opacity-50")}>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 font-medium">
-                {u.name || "(naam nahi)"}
-                <Badge className={u.role === "owner" ? "bg-orange-100 text-orange-800" : "bg-stone-100 text-stone-700"}>{u.role === "owner" ? "Maalik" : "Staff"}</Badge>
-                {!u.active && <Badge className="bg-red-100 text-red-800">Band</Badge>}
+                {u.name || "(no name)"}
+                <Badge className={u.role === "owner" ? "bg-orange-100 text-orange-800" : "bg-stone-100 text-stone-700"}>{u.role === "owner" ? "Owner" : "Staff"}</Badge>
+                {!u.active && <Badge className="bg-red-100 text-red-800">Disabled</Badge>}
               </div>
               <div className="text-sm text-stone-500">@{u.username}</div>
               {u.role !== "owner" && (
@@ -61,7 +61,7 @@ function Users() {
                         {PERMISSIONS[p]}
                       </Badge>
                     ))}
-                  {!Object.values(u.perms ?? {}).some(Boolean) && <span className="text-xs text-stone-400">Sirf orders aur bill</span>}
+                  {!Object.values(u.perms ?? {}).some(Boolean) && <span className="text-xs text-stone-400">Orders and bills only</span>}
                 </div>
               )}
             </div>
@@ -81,14 +81,14 @@ function Users() {
               const r = await call(() => updateUser(editing.uid, { name: v.name, role: v.role, active: v.active, perms: v.perms, password: v.password || undefined }));
               if (!r.ok) throw new Error(r.error);
               setEditing(null);
-              setMsg(v.password ? `${v.name} ka naya password set ho gaya.` : "Save ho gaya.");
+              setMsg(v.password ? `New password set for ${v.name}.` : "Saved.");
               refresh();
             }}
           />
         )}
       </Dialog>
 
-      <Dialog open={adding} onClose={() => setAdding(false)} title="Naya user">
+      <Dialog open={adding} onClose={() => setAdding(false)} title="New user">
         {adding && (
           <UserForm
             initial={{ uid: "", name: "", username: "", role: "cashier", active: true, perms: CASHIER_DEFAULT }}
@@ -97,7 +97,7 @@ function Users() {
               const r = await call(() => createUser({ name: v.name, username: v.username, password: v.password, role: v.role, perms: v.perms }));
               if (!r.ok) throw new Error(r.error);
               setAdding(false);
-              setMsg(`${v.username} ka account ban gaya. Ab woh login kar sakta hai.`);
+              setMsg(`${v.username}  account created. They can log in now.`);
               refresh();
             }}
           />
@@ -132,7 +132,7 @@ function UserForm({
         e.preventDefault();
         setErr(null);
         if ((isNew || v.password) && v.password.length < 6) {
-          setErr("Password kam az kam 6 huroof.");
+          setErr("Password must be at least 6 characters.");
           return;
         }
         setBusy(true);
@@ -146,32 +146,32 @@ function UserForm({
       }}
     >
       <div>
-        <Label>Naam</Label>
+        <Label>Name</Label>
         <Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required />
       </div>
       {isNew && (
         <div>
-          <Label>Username (login ke liye)</Label>
-          <Input autoCapitalize="none" value={v.username} onChange={(e) => setV({ ...v, username: e.target.value })} placeholder="jaise: ali" required />
+          <Label>Username (for login)</Label>
+          <Input autoCapitalize="none" value={v.username} onChange={(e) => setV({ ...v, username: e.target.value })} placeholder="e.g. ali" required />
         </div>
       )}
       <div>
-        <Label>{isNew ? "Password" : "Naya password (sirf badalna ho to)"}</Label>
+        <Label>{isNew ? "Password" : "New password (only to change it)"}</Label>
         <Input type="text" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} required={isNew} />
       </div>
       <div>
         <Label>Role</Label>
         <Select value={v.role} disabled={isSelf} onChange={(e) => setV({ ...v, role: e.target.value as Role })}>
           <option value="cashier">Staff / Cashier</option>
-          <option value="owner">Maalik (sab ijazat)</option>
+          <option value="owner">Owner (all permissions)</option>
         </Select>
       </div>
       {v.role !== "owner" && (
         <div>
-          <Label>Kya kya kar sakta hai?</Label>
+          <Label>Permissions</Label>
           <div className="space-y-2 rounded-lg border border-stone-200 p-3">
             <label className="flex items-center gap-2 text-sm text-stone-500">
-              <input type="checkbox" checked disabled /> Orders lena, takeaway, bill print (hamesha)
+              <input type="checkbox" checked disabled /> Take orders, takeaway, print bills (always)
             </label>
             {(Object.keys(PERMISSIONS) as Permission[]).map((p) => (
               <label key={p} className="flex items-center gap-2 text-sm">
@@ -183,12 +183,12 @@ function UserForm({
       )}
       {!isNew && !isSelf && (
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> Account chalu (band karne se login ke baad kuch nahi kar sakega)
+          <input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> Account active (a disabled account cannot do anything)
         </label>
       )}
       {err && <p className="text-sm text-red-600">{err}</p>}
       <Button type="submit" className="w-full" disabled={busy}>
-        {busy ? "Save ho raha hai…" : isNew ? "Account banayein" : "Save"}
+        {busy ? "Saving…" : isNew ? "Create account" : "Save"}
       </Button>
     </form>
   );

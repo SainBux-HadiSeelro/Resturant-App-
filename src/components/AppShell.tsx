@@ -45,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   if (state.status === "loading" || state.status === "signedOut") {
-    return <div className="flex min-h-screen items-center justify-center text-stone-500">Load ho raha hai…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-stone-500">Loading…</div>;
   }
   const profile = state.profile;
   const items = NAV.filter((n) => n.show(profile));
@@ -117,6 +117,6 @@ export function RequirePerm({ perm, ownerOnly, children }: { perm?: Permission; 
   const state = useAuth();
   if (state.status !== "ready") return null;
   const ok = ownerOnly ? state.profile.role === "owner" : perm ? can(state.profile, perm) : true;
-  if (!ok) return <div className="p-8 text-center text-stone-500">Is screen ki ijazat nahi. Maalik se poochein.</div>;
+  if (!ok) return <div className="p-8 text-center text-stone-500">You don't have access to this screen. Ask the owner.</div>;
   return <>{children}</>;
 }

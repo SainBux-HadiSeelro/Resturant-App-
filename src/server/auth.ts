@@ -49,8 +49,8 @@ export class AuthError extends Error {}
 /** Har server action ke shuru me: login aur ijazat server par check hoti hai, browser se koi tod nahi sakta. */
 export async function requireUser(perm?: Permission | "owner"): Promise<UserProfile> {
   const u = await currentUser();
-  if (!u) throw new AuthError("Login zaroori hai");
-  if (perm === "owner" && u.role !== "owner") throw new AuthError("Sirf maalik yeh kar sakta hai");
-  if (perm && perm !== "owner" && !can(u, perm)) throw new AuthError("Is kaam ki ijazat nahi");
+  if (!u) throw new AuthError("Login required");
+  if (perm === "owner" && u.role !== "owner") throw new AuthError("Only the owner can do this");
+  if (perm && perm !== "owner" && !can(u, perm)) throw new AuthError("You don't have permission for this");
   return u;
 }

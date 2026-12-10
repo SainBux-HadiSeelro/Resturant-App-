@@ -21,7 +21,7 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Item dhoondein…"
+            placeholder="Search items…"
             className="h-10 w-full rounded-lg border border-stone-300 bg-white pl-9 pr-3 outline-none focus:border-orange-500"
           />
         </div>
@@ -39,7 +39,7 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
               cat === c && !q ? "bg-orange-600 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-100",
             )}
           >
-            {c === "__all" ? "Sab" : c}
+            {c === "__all" ? "All" : c}
           </button>
         ))}
       </div>
@@ -54,7 +54,7 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
             <span className="text-sm text-stone-500">Rs {num(i.price)}</span>
           </button>
         ))}
-        {items.length === 0 && <p className="col-span-full text-stone-500">Koi item nahi mila.</p>}
+        {items.length === 0 && <p className="col-span-full text-stone-500">No items found.</p>}
       </div>
     </div>
   );

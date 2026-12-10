@@ -15,7 +15,7 @@ loadEnv(path.resolve(".env"));
 
 const url = process.env.DATABASE_URL;
 if (!url) {
-  console.error("DATABASE_URL .env me nahi mila (.env.example dekhein).");
+  console.error("DATABASE_URL not found in .env (see .env.example).");
   process.exit(1);
 }
 
@@ -30,7 +30,7 @@ const dbName = decodeURIComponent(u.pathname.slice(1));
   const r = await c.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName]);
   if (r.rowCount === 0) {
     await c.query(`CREATE DATABASE "${dbName.replace(/"/g, "")}"`);
-    console.log(`Database "${dbName}" bana diya.`);
+    console.log(`Database "${dbName}" created.`);
   }
   await c.end();
 }
@@ -56,5 +56,5 @@ for (const f of files) {
     process.exit(1);
   }
 }
-console.log("Database tayyar hai.");
+console.log("Database is ready.");
 await client.end();

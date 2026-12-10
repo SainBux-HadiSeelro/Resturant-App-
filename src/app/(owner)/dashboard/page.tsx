@@ -51,35 +51,35 @@ function Dashboard() {
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
       <div className="flex items-baseline gap-2">
-        <h1 className="text-xl font-semibold">Aaj ki sale</h1>
+        <h1 className="text-xl font-semibold">Today's sales</h1>
         <span className="text-sm text-stone-500">{parseDayKey(today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Kul sale" value={rs(s.totalSales)} sub={`${s.billCount} bills`} className="border-orange-300 bg-orange-50" />
-        <Stat label="Cash (galle me)" value={rs(s.cash)} />
+        <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} bills`} className="border-orange-300 bg-orange-50" />
+        <Stat label="Cash (in drawer)" value={rs(s.cash)} />
         <Stat label="Card / online" value={rs(online)} sub={`Card ${num(s.card)} · JazzCash ${num(s.jazzcash)} · Easypaisa ${num(s.easypaisa)}`} />
         <Stat label="Discount" value={rs(s.discount)} sub={s.voidCount ? `${s.voidCount} void bill (${rs(s.voidTotal)})` : undefined} />
         <Stat label="Dine-in" value={rs(s.dineIn)} />
         <Stat label="Takeaway" value={rs(s.takeaway)} />
-        <Stat label="Abhi chal rahe orders" value={String(orders.length)} sub={`${rs(openValue)} ka maal (abhi paid nahi)`} />
+        <Stat label="Open orders" value={String(orders.length)} sub={`${rs(openValue)} not yet paid`} />
         <Stat label="Average bill" value={rs(s.billCount ? s.totalSales / s.billCount : 0)} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Roz ki sale (Rs), pichle {days} din</CardTitle>
+            <CardTitle>Daily sales (Rs), last {days} days</CardTitle>
             <div className="flex overflow-hidden rounded-lg text-sm ring-1 ring-stone-200">
               {([7, 30, 180] as const).map((d) => (
                 <button key={d} onClick={() => setDays(d)} className={cn("px-3 py-1", days === d ? "bg-stone-900 text-white" : "bg-white hover:bg-stone-50")}>
-                  {d === 180 ? "6 mahine" : `${d} din`}
+                  {d === 180 ? "6 months" : `${d} days`}
                 </button>
               ))}
             </div>
           </CardHeader>
           <CardContent>
-            <p className="mb-2 text-sm text-stone-500">Is muddat ki kul sale: <b className="text-stone-900">{rs(rangeTotal)}</b></p>
+            <p className="mb-2 text-sm text-stone-500">Total for this period: <b className="text-stone-900">{rs(rangeTotal)}</b></p>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chart} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barCategoryGap={2}>
@@ -96,10 +96,10 @@ function Dashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Aaj zyada bikne wale items</CardTitle>
+            <CardTitle>Top items today</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {top.length === 0 && <p className="text-sm text-stone-500">Abhi koi bill nahi.</p>}
+            {top.length === 0 && <p className="text-sm text-stone-500">No bills yet.</p>}
             {top.map(([id, q]) => (
               <div key={id} title={`${names[id] ?? id}: ${q}`}>
                 <div className="flex justify-between text-sm">
@@ -114,7 +114,7 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
-      <p className="text-xs text-stone-500">Har 5 second me khud taaza hota hai. Phone se dekhne ke liye phone aur yeh PC ek hi WiFi par hon.</p>
+      <p className="text-xs text-stone-500">Refreshes every 5 seconds. To view from a phone, the phone and this PC must be on the same WiFi.</p>
     </div>
   );
 }

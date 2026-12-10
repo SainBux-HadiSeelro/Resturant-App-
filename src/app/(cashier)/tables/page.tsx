@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 function minutesSince(ms: number, now: number) {
   if (!now) return "";
   const m = Math.max(0, Math.floor((now - ms) / 60000));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} ghanta ${m % 60} min`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 export default function TablesPage() {
@@ -23,13 +23,13 @@ export default function TablesPage() {
       <div className="mb-4 flex flex-wrap items-baseline gap-3">
         <h1 className="text-xl font-semibold">Tables</h1>
         <span className="text-sm text-stone-500">
-          {busy} masroof · {settings.tables.length - busy} khali
+          {busy} busy · {settings.tables.length - busy} free
         </span>
         <Link href="/takeaway/" className="ml-auto rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white">
           + Takeaway
         </Link>
       </div>
-      {settings.tables.length === 0 && <p className="text-stone-500">Koi table nahi. Settings me tables add karein.</p>}
+      {settings.tables.length === 0 && <p className="text-stone-500">No tables. Add tables in Settings.</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
         {settings.tables.map((t) => {
           const o = byTable.get(t.id);
@@ -52,7 +52,7 @@ export default function TablesPage() {
                   </span>
                 </span>
               ) : (
-                <span className="mt-auto text-sm text-emerald-700">Khali</span>
+                <span className="mt-auto text-sm text-emerald-700">Free</span>
               )}
             </Link>
           );

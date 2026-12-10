@@ -1,9 +1,9 @@
 @echo off
-REM Restaurant POS chalayein: port 3002 par server, phir browser me khulta hai.
-REM Pehli dafa: npm install, .env bharein, npm run db:migrate, npm run build
+REM Start Restaurant POS: server on port 3002, then opens the browser.
+REM First time: npm install, fill in .env, npm run db:migrate, npm run build
 cd /d "%~dp0"
 if not exist ".next\BUILD_ID" (
-  echo Pehli dafa build ho raha hai...
+  echo Building for the first time...
   call npm run build || pause
 )
 start "" http://localhost:3002/

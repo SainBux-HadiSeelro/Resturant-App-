@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 /** Green: server aur database se juda. Red: rabta nahi (POS ka server band ya network masla). */
 export function SyncBadge() {
   const ok = useConnected();
-  const label = ok ? "Server se juda" : "Server se rabta nahi";
+  const label = ok ? "Connected" : "Server unreachable";
   return (
     <span
       title={label}

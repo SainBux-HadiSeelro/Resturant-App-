@@ -25,12 +25,12 @@ export function computePayment(subtotal: number, input: PayInput, settings: Pick
   const nonCash = payments.filter((p) => p.method !== "cash").reduce((s, p) => s + p.amount, 0);
   const cash = sum - nonCash;
   let error: string | null = null;
-  if (nonCash > due) error = "Card/online raqam bill se zyada nahi ho sakti.";
+  if (nonCash > due) error = "Card/online amount cannot exceed the bill.";
   const change = sum > due ? sum - due : 0;
   const short = sum < due ? due - sum : 0;
-  if (!error && change > cash) error = "Wapsi sirf cash me ho sakti hai.";
-  if (!error && short > 0 && due > 0 && sum === 0) error = "Kitne paise mile, likhein.";
-  if (!error && short > 0 && sum > 0 && !input.acceptShort) error = "Kam paise discount me likhne ki tasdeeq karein.";
+  if (!error && change > cash) error = "Change can only be given in cash.";
+  if (!error && short > 0 && due > 0 && sum === 0) error = "Enter the amount received.";
+  if (!error && short > 0 && sum > 0 && !input.acceptShort) error = "Confirm recording the short payment as discount.";
   const finalDiscount = manual + short;
   const limit = settings.discountLimitType === "rs" ? settings.discountLimitValue : toRupees((subtotal * settings.discountLimitValue) / 100);
   return {

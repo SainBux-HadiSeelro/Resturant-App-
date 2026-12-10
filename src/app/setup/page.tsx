@@ -38,7 +38,7 @@ export default function SetupPage() {
       await refresh();
       router.replace("/settings/");
     } catch {
-      setError("Server se rabta nahi.");
+      setError("Cannot reach the server.");
     } finally {
       setBusy(false);
     }
@@ -48,31 +48,31 @@ export default function SetupPage() {
     <div className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardContent className="p-6">
-          <h1 className="mb-1 text-2xl font-semibold text-orange-700">Pehli dafa setup</h1>
-          {status === "checking" && <p className="text-stone-500">Check ho raha hai…</p>}
-          {status === "error" && <p className="text-red-600">Database se rabta nahi. PostgreSQL chal raha hai aur .env me DATABASE_URL sahi hai?</p>}
+          <h1 className="mb-1 text-2xl font-semibold text-orange-700">First-time setup</h1>
+          {status === "checking" && <p className="text-stone-500">Checking…</p>}
+          {status === "error" && <p className="text-red-600">Cannot reach the database. Is PostgreSQL running and is DATABASE_URL in .env correct?</p>}
           {status === "done" && (
             <p className="text-stone-600">
-              Maalik ka account pehle se bana hua hai.{" "}
+              The owner account already exists.{" "}
               <a className="text-orange-700 underline" href="/login/">
-                Login karein
+                Log in
               </a>
             </p>
           )}
           {status === "open" && (
             <form onSubmit={submit} className="mt-4 space-y-4">
-              <p className="text-sm text-stone-500">Yeh account maalik (owner) ka hoga. Baqi staff ke accounts app ke Users screen se banenge.</p>
+              <p className="text-sm text-stone-500">This will be the owner account. Staff accounts are created later from the Users screen.</p>
               <div>
-                <Label htmlFor="r">Restaurant ka naam</Label>
-                <Input id="r" value={restaurant} onChange={(e) => setRestaurant(e.target.value)} placeholder="Jaise: Lahori Karahi House" />
+                <Label htmlFor="r">Restaurant name</Label>
+                <Input id="r" value={restaurant} onChange={(e) => setRestaurant(e.target.value)} placeholder="e.g. Lahori Karahi House" />
               </div>
               <div>
-                <Label htmlFor="n">Aapka naam</Label>
+                <Label htmlFor="n">Your name</Label>
                 <Input id="n" value={name} onChange={(e) => setName(e.target.value)} required />
               </div>
               <div>
                 <Label htmlFor="u">Username</Label>
-                <Input id="u" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="jaise: hadi" required />
+                <Input id="u" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. hadi" required />
               </div>
               <div>
                 <Label htmlFor="p">Password</Label>
@@ -80,7 +80,7 @@ export default function SetupPage() {
               </div>
               {error && <p className="text-sm text-red-600">{error}</p>}
               <Button type="submit" size="lg" className="w-full" disabled={busy}>
-                {busy ? "Ban raha hai…" : "Maalik ka account banayein"}
+                {busy ? "Creating…" : "Create owner account"}
               </Button>
             </form>
           )}

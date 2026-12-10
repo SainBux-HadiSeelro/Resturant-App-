@@ -74,7 +74,7 @@ function MenuEditor() {
   const [importText, setImportText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  if (!loaded) return <div className="p-8 text-stone-500">Load ho raha hai…</div>;
+  if (!loaded) return <div className="p-8 text-stone-500">Loading…</div>;
 
   const items = menu.items.filter((i) => cat === "__all" || i.category === cat);
 
@@ -86,14 +86,14 @@ function MenuEditor() {
   }
   function removeCategory(c: string) {
     if (menu.items.some((i) => i.category === c)) {
-      alert(`"${c}" me abhi items hain. Pehle items hatayein ya doosri category me dalein.`);
+      alert(`"${c}" still has items. Remove them or move them to another category first.`);
       return;
     }
     saveMenu({ ...menu, categories: menu.categories.filter((x) => x !== c) });
     if (cat === c) setCat("__all");
   }
   function renameCategory(c: string) {
-    const n = prompt("Category ka naya naam", c)?.trim();
+    const n = prompt("New category name", c)?.trim();
     if (!n || n === c || menu.categories.includes(n)) return;
     saveMenu({
       categories: menu.categories.map((x) => (x === c ? n : x)),
@@ -108,7 +108,7 @@ function MenuEditor() {
     setEditing(null);
   }
   function deleteItem(it: MenuItem) {
-    if (!confirm(`"${it.name}" menu se hatana hai? (Purane bills par asar nahi padega)`)) return;
+    if (!confirm(`"${it.name}" from the menu? (Old bills are not affected)`)) return;
     saveMenu({ ...menu, items: menu.items.filter((i) => i.id !== it.id) });
   }
   function toggle(it: MenuItem) {
@@ -117,7 +117,7 @@ function MenuEditor() {
   function doImport(text: string) {
     const rows = parseCsv(text);
     if (rows.length === 0) {
-      alert("Koi theek line nahi mili. Format: naam, category, price");
+      alert("No valid lines found. Format: name, category, price");
       return;
     }
     const items = menu.items.slice();
@@ -138,7 +138,7 @@ function MenuEditor() {
     saveMenu({ categories: cats, items });
     setImportOpen(false);
     setImportText("");
-    alert(`${added} naye items add, ${updated} items ki price/category update.`);
+    alert(`${added} new items added, ${updated} items updated.`);
   }
   function exportCsv() {
     const lines = ["name,category,price,active", ...menu.items.map((i) => `"${i.name}","${i.category}",${i.price},${i.active ? "yes" : "no"}`)];
@@ -152,9 +152,9 @@ function MenuEditor() {
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-xl font-semibold">Menu aur prices</h1>
+        <h1 className="mr-auto text-xl font-semibold">Menu and prices</h1>
         <Button variant="outline" onClick={() => setImportOpen(true)}>
-          <Upload className="h-4 w-4" /> Excel/CSV se import
+          <Upload className="h-4 w-4" /> Import from Excel/CSV
         </Button>
         <Button variant="outline" onClick={exportCsv}>
           <Download className="h-4 w-4" /> Export
@@ -165,10 +165,10 @@ function MenuEditor() {
             setEditing({ id: "", name: "", category: cat !== "__all" ? cat : (menu.categories[0] ?? ""), price: 0, active: true });
           }}
         >
-          <Plus className="h-4 w-4" /> Naya item
+          <Plus className="h-4 w-4" /> New item
         </Button>
       </div>
-      <p className="text-sm text-stone-500">Price badalne se purane bills par asar nahi padta: har bill me us waqt ki price save hoti hai.</p>
+      <p className="text-sm text-stone-500">Changing a price does not affect old bills: each bill stores the price at that time.</p>
 
       <Card>
         <CardHeader>
@@ -181,13 +181,13 @@ function MenuEditor() {
                 key={c}
                 className={cn("inline-flex items-center gap-1 rounded-full py-1 pl-3 pr-1 text-sm ring-1", cat === c ? "bg-orange-600 text-white ring-orange-600" : "bg-white ring-stone-200")}
               >
-                <button onClick={() => setCat(c)}>{c === "__all" ? `Sab (${menu.items.length})` : `${c} (${menu.items.filter((i) => i.category === c).length})`}</button>
+                <button onClick={() => setCat(c)}>{c === "__all" ? `All (${menu.items.length})` : `${c} (${menu.items.filter((i) => i.category === c).length})`}</button>
                 {c !== "__all" && (
                   <>
-                    <button aria-label="Naam badlein" className="rounded-full p-1 hover:bg-black/10" onClick={() => renameCategory(c)}>
+                    <button aria-label="Rename" className="rounded-full p-1 hover:bg-black/10" onClick={() => renameCategory(c)}>
                       <Pencil className="h-3 w-3" />
                     </button>
-                    <button aria-label="Hatayein" className="rounded-full p-1 hover:bg-black/10" onClick={() => removeCategory(c)}>
+                    <button aria-label="Remove" className="rounded-full p-1 hover:bg-black/10" onClick={() => removeCategory(c)}>
                       <Trash2 className="h-3 w-3" />
                     </button>
                   </>
@@ -203,7 +203,7 @@ function MenuEditor() {
               addCategory();
             }}
           >
-            <Input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="Nayi category (jaise BBQ)" />
+            <Input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="New category (e.g. BBQ)" />
             <Button type="submit" variant="secondary">
               Add
             </Button>
@@ -213,7 +213,7 @@ function MenuEditor() {
 
       <Card>
         <div className="divide-y divide-stone-100">
-          {items.length === 0 && <p className="p-4 text-stone-500">Is category me koi item nahi.</p>}
+          {items.length === 0 && <p className="p-4 text-stone-500">No items in this category.</p>}
           {items.map((i) => (
             <div key={i.id} className={cn("flex items-center gap-3 px-4 py-2", !i.active && "opacity-50")}>
               <div className="min-w-0 flex-1">
@@ -221,8 +221,8 @@ function MenuEditor() {
                 <div className="text-xs text-stone-500">{i.category}</div>
               </div>
               <div className="w-24 text-right font-semibold">{rs(i.price)}</div>
-              <label className="flex items-center gap-1 text-sm" title="Band item order screen par nahi dikhega">
-                <input type="checkbox" checked={i.active} onChange={() => toggle(i)} /> Chalu
+              <label className="flex items-center gap-1 text-sm" title="Inactive items are hidden on the order screen">
+                <input type="checkbox" checked={i.active} onChange={() => toggle(i)} /> Active
               </label>
               <Button
                 variant="ghost"
@@ -243,14 +243,14 @@ function MenuEditor() {
         </div>
       </Card>
 
-      <Dialog open={!!editing} onClose={() => setEditing(null)} title={isNew ? "Naya item" : "Item badlein"}>
+      <Dialog open={!!editing} onClose={() => setEditing(null)} title={isNew ? "New item" : "Edit item"}>
         {editing && <ItemForm item={editing} categories={menu.categories} onSave={(it) => saveItem(isNew ? { ...it, id: newId(it.name, menu.items) } : it)} />}
       </Dialog>
 
-      <Dialog open={importOpen} onClose={() => setImportOpen(false)} title="Excel/CSV se menu import" className="max-w-lg">
+      <Dialog open={importOpen} onClose={() => setImportOpen(false)} title="Import menu from Excel/CSV" className="max-w-lg">
         <div className="space-y-3 text-sm">
           <p className="text-stone-600">
-            Excel me 3 columns banayein: <b>naam, category, price</b>. Phir &quot;Save As &gt; CSV&quot; kar ke file chunein, ya Excel se rows copy kar ke neeche paste karein. Jo item pehle se ho uski price update ho jayegi.
+            Make 3 columns in Excel: <b>name, category, price</b>. Then &quot;Save As &gt; CSV&quot; and choose the file, or copy rows from Excel and paste below. Existing items get their price updated.
           </p>
           <input
             ref={fileRef}
@@ -264,7 +264,7 @@ function MenuEditor() {
           />
           <Textarea rows={8} value={importText} onChange={(e) => setImportText(e.target.value)} placeholder={"Doodh Patti, Chai, 80\nChicken Karahi (Half), Karahi, 1200"} />
           <Button className="w-full" onClick={() => doImport(importText)} disabled={!importText.trim()}>
-            Import karein
+            Import
           </Button>
         </div>
       </Dialog>
@@ -288,7 +288,7 @@ function ItemForm({ item, categories, onSave }: { item: MenuItem; categories: st
       }}
     >
       <div>
-        <Label>Naam</Label>
+        <Label>Name</Label>
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} required />
       </div>
       <div>
@@ -299,9 +299,9 @@ function ItemForm({ item, categories, onSave }: { item: MenuItem; categories: st
               {c}
             </option>
           ))}
-          <option value="__new">+ Nayi category…</option>
+          <option value="__new">+ New category…</option>
         </Select>
-        {category === "__new" && <Input className="mt-2" value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="Category ka naam" />}
+        {category === "__new" && <Input className="mt-2" value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="Category name" />}
       </div>
       <div>
         <Label>Price (Rs)</Label>

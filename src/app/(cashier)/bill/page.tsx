@@ -39,11 +39,11 @@ function BillScreen() {
   if (!id || (loaded && !order)) {
     return (
       <div className="p-8 text-center text-stone-500">
-        Bill nahi mila. <Link className="text-orange-700 underline" href="/tables/">Tables</Link>
+        Bill not found. <Link className="text-orange-700 underline" href="/tables/">Tables</Link>
       </div>
     );
   }
-  if (!order) return <div className="p-8 text-center text-stone-500">Load ho raha hai…</div>;
+  if (!order) return <div className="p-8 text-center text-stone-500">Loading…</div>;
 
   return order.status === "open" ? <PayScreen order={order} onPaid={setJustPaid} /> : <PaidScreen order={order} />;
 }
@@ -59,7 +59,7 @@ function PaidScreen({ order: initial }: { order: Order }) {
     <div className="mx-auto grid max-w-4xl gap-4 p-4 md:grid-cols-2">
       <div className="space-y-3">
         <Link href={back} className="inline-flex items-center gap-1 text-sm text-stone-600 hover:underline">
-          <ArrowLeft className="h-4 w-4" /> Wapis
+          <ArrowLeft className="h-4 w-4" /> Back
         </Link>
         <h1 className="text-xl font-semibold">
           Bill {order.billNo}{" "}
@@ -67,21 +67,21 @@ function PaidScreen({ order: initial }: { order: Order }) {
             {order.status === "paid" ? "Paid" : order.status === "void" ? "Void" : "Cancelled"}
           </Badge>
         </h1>
-        {order.status === "void" && <p className="text-sm text-red-700">Wajah: {order.voidReason}</p>}
-        <p className="text-sm text-stone-500">Paid bill cashier edit ya delete nahi kar sakta.</p>
+        {order.status === "void" && <p className="text-sm text-red-700">Reason: {order.voidReason}</p>}
+        <p className="text-sm text-stone-500">A paid bill cannot be edited or deleted by the cashier.</p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => window.print()}>
-            <Printer className="h-4 w-4" /> Dobara print
+            <Printer className="h-4 w-4" /> Reprint
           </Button>
           {order.status === "paid" && can(profile, "voidBill") && (
             <Button variant="destructive" onClick={() => setVoidOpen(true)}>
-              Bill void karein
+              Void bill
             </Button>
           )}
         </div>
       </div>
       <Receipt order={order} settings={settings} />
-      <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={`Bill ${order.billNo} void karein`}>
+      <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={`Bill ${order.billNo} `}>
         <form
           className="space-y-3"
           onSubmit={(e) => {
@@ -94,10 +94,10 @@ function PaidScreen({ order: initial }: { order: Order }) {
             setVoidOpen(false);
           }}
         >
-          <p className="text-sm text-stone-600">Void bill sale se nikal jayega lekin record me rahega. Wajah likhna zaroori hai.</p>
-          <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Jaise: ghalat item likha gaya" required />
+          <p className="text-sm text-stone-600">A voided bill is removed from sales but kept on record. A reason is required.</p>
+          <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. wrong item entered" required />
           <Button type="submit" variant="destructive" className="w-full" disabled={!reason.trim()}>
-            Void karein
+            Void
           </Button>
         </form>
       </Dialog>
@@ -188,7 +188,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
     <div className="mx-auto grid max-w-5xl gap-4 p-4 md:grid-cols-[1fr_auto]">
       <div className="space-y-4">
         <Link href={`/order/?id=${order.id}`} className="inline-flex items-center gap-1 text-sm text-stone-600 hover:underline">
-          <ArrowLeft className="h-4 w-4" /> Order par wapis
+          <ArrowLeft className="h-4 w-4" /> Back to order
         </Link>
         <Card>
           <CardHeader>
@@ -197,7 +197,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
           </CardHeader>
           <CardContent className="space-y-5">
             <div>
-              <Label>Discount (riyayat)</Label>
+              <Label>Discount</Label>
               <div className="flex gap-2">
                 <Input inputMode="numeric" value={discInput} onChange={(e) => setDiscInput(e.target.value.replace(/[^\d]/g, ""))} placeholder="0" />
                 <div className="flex overflow-hidden rounded-lg ring-1 ring-stone-300">
@@ -209,14 +209,14 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
                 </div>
               </div>
               <p className="mt-1 text-xs text-stone-500">
-                Had: {settings.discountLimitType === "rs" ? rs(settings.discountLimitValue) : `${settings.discountLimitValue}%`}. Is se zyada par maalik ka PIN lagega.
+                Limit: {settings.discountLimitType === "rs" ? rs(settings.discountLimitValue) : `${settings.discountLimitValue}%`}. Above this, the owner's PIN is required.
               </p>
             </div>
 
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <Label className="mb-0">Payment: kitne mile?</Label>
-                <span className="text-sm text-stone-500">Dena hai: <b className="text-stone-900">{rs(calc.due)}</b></span>
+                <Label className="mb-0">Payment received</Label>
+                <span className="text-sm text-stone-500">Due: <b className="text-stone-900">{rs(calc.due)}</b></span>
               </div>
               <div className="space-y-2">
                 {rows.map((r, i) => (
@@ -228,12 +228,12 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
                         </option>
                       ))}
                     </Select>
-                    <Input inputMode="numeric" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value.replace(/[^\d]/g, "") })} placeholder="Raqam" />
-                    <Button variant="secondary" onClick={() => fillRemaining(i)} title="Baqi poori raqam">
-                      Poora
+                    <Input inputMode="numeric" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value.replace(/[^\d]/g, "") })} placeholder="Amount" />
+                    <Button variant="secondary" onClick={() => fillRemaining(i)} title="Fill remaining amount">
+                      Full
                     </Button>
                     {rows.length > 1 && (
-                      <Button variant="ghost" size="icon" aria-label="Hatayein" onClick={() => setRows((rs_) => rs_.filter((_, j) => j !== i))}>
+                      <Button variant="ghost" size="icon" aria-label="Remove" onClick={() => setRows((rs_) => rs_.filter((_, j) => j !== i))}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     )}
@@ -242,7 +242,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => setRows((r) => [...r, { method: r.some((x) => x.method === "cash") ? "card" : "cash", amount: "" }])}>
-                  <Plus className="h-4 w-4" /> Mix (doosra hissa)
+                  <Plus className="h-4 w-4" /> Split payment
                 </Button>
                 {rows.length === 1 && rows[0].method === "cash" &&
                   [500, 1000, 2000, 5000].filter((n) => n >= calc.due).slice(0, 3).map((n) => (
@@ -256,20 +256,20 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
             <div className="space-y-1 rounded-lg bg-stone-50 p-3">
               <Line l="Subtotal" r={rs(subtotal)} />
               {calc.manual > 0 && <Line l="Discount" r={`- ${rs(calc.manual)}`} />}
-              {calc.short > 0 && calc.sum > 0 && <Line l="Paise kam (discount me)" r={`- ${rs(calc.short)}`} className="text-amber-700" />}
-              <Line l="Mila" r={rs(calc.sum)} />
-              {calc.change > 0 && <Line l="Wapsi" r={rs(calc.change)} className="text-2xl font-bold text-emerald-700" />}
+              {calc.short > 0 && calc.sum > 0 && <Line l="Short paid (as discount)" r={`- ${rs(calc.short)}`} className="text-amber-700" />}
+              <Line l="Received" r={rs(calc.sum)} />
+              {calc.change > 0 && <Line l="Change" r={rs(calc.change)} className="text-2xl font-bold text-emerald-700" />}
             </div>
 
             {calc.error && calc.sum > 0 && <p className="text-sm text-red-600">{calc.error}</p>}
             {needsShortOk && (
               <label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                 <input type="checkbox" className="mt-1" checked={acceptShort} onChange={(e) => setAcceptShort(e.target.checked)} />
-                Customer ne {rs(calc.short)} kam diye. Baqi raqam discount me likh kar bill band karein.
+                Customer paid {rs(calc.short)} less. Record the remainder as discount and close the bill.
               </label>
             )}
             {calc.finalDiscount > 0 && calc.overLimit && !can(profile, "discountNoLimit") && (
-              <p className="text-sm text-amber-700">Discount had se zyada hai: print par maalik ka PIN mangega.</p>
+              <p className="text-sm text-amber-700">Discount is above the limit: the owner's PIN will be required.</p>
             )}
 
             <Button size="lg" className="w-full" disabled={!canPay || calc.sum === 0 && calc.due > 0} onClick={attemptPay}>
@@ -285,7 +285,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
       <PinDialog
         open={pinOpen}
         onClose={() => setPinOpen(false)}
-        reason={`Discount ${rs(calc.finalDiscount)} had (${rs(calc.limit)}) se zyada hai.`}
+        reason={`Discount ${rs(calc.finalDiscount)} is above the limit (${rs(calc.limit)}).`}
         onSubmit={(pin) => doPay(pin)}
       />
     </div>
@@ -304,13 +304,13 @@ function JustPaidScreen({ paid }: { paid: Order }) {
   return (
     <div className="mx-auto max-w-md space-y-4 p-4 text-center">
       <p className="text-2xl font-semibold text-emerald-700">Bill {paid.billNo} paid</p>
-      {paid.change > 0 && <p className="text-3xl font-bold">Wapsi: {rs(paid.change)}</p>}
+      {paid.change > 0 && <p className="text-3xl font-bold">Change: {rs(paid.change)}</p>}
       <div className="flex justify-center gap-2">
         <Button variant="outline" onClick={() => window.print()}>
-          <Printer className="h-4 w-4" /> Dobara print
+          <Printer className="h-4 w-4" /> Reprint
         </Button>
         <Button size="lg" onClick={() => router.push(backHref)}>
-          Theek hai, agla order
+          OK, next order
         </Button>
       </div>
       <Receipt order={paid} settings={settings} />

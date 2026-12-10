@@ -2,12 +2,12 @@ export type Role = "owner" | "cashier";
 
 /** Maalik jo access cashier/staff ko dena chahe. Order lena aur bill print har staff kar sakta hai. */
 export const PERMISSIONS = {
-  dashboard: "Dashboard (live sale) dekhna",
-  reports: "Reports aur PDF export",
-  menu: "Menu aur prices badalna",
-  settings: "Settings badalna (naam, tables, discount had)",
-  voidBill: "Print shuda bill void karna",
-  discountNoLimit: "Had se zyada discount (bina PIN)",
+  dashboard: "View dashboard (live sales)",
+  reports: "Reports and PDF export",
+  menu: "Edit menu and prices",
+  settings: "Edit settings (name, tables, discount limit)",
+  voidBill: "Void printed bills",
+  discountNoLimit: "Discount above limit (no PIN)",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type Perms = Partial<Record<Permission, boolean>>;
@@ -51,10 +51,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  name: "Mera Restaurant",
+  name: "My Restaurant",
   address: "",
   phone: "",
-  footer: "Shukriya, phir tashreef laayein",
+  footer: "Thank you, please visit again",
   tables: Array.from({ length: 10 }, (_, i) => ({ id: i + 1, name: String(i + 1) })),
   discountLimitType: "rs",
   discountLimitValue: 200,
