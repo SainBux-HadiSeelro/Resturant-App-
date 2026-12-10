@@ -51,7 +51,7 @@ function Dashboard() {
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
       <div className="flex items-baseline gap-2">
-        <h1 className="text-xl font-semibold">Today's sales</h1>
+        <h1 className="text-xl font-semibold">Today&apos;s sales</h1>
         <span className="text-sm text-stone-500">{parseDayKey(today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
       </div>
 

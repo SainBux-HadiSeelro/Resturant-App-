@@ -117,6 +117,6 @@ export function RequirePerm({ perm, ownerOnly, children }: { perm?: Permission; 
   const state = useAuth();
   if (state.status !== "ready") return null;
   const ok = ownerOnly ? state.profile.role === "owner" : perm ? can(state.profile, perm) : true;
-  if (!ok) return <div className="p-8 text-center text-stone-500">You don't have access to this screen. Ask the owner.</div>;
+  if (!ok) return <div className="p-8 text-center text-stone-500">You don&apos;t have access to this screen. Ask the owner.</div>;
   return <>{children}</>;
 }

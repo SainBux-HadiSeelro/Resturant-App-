@@ -209,7 +209,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
                 </div>
               </div>
               <p className="mt-1 text-xs text-stone-500">
-                Limit: {settings.discountLimitType === "rs" ? rs(settings.discountLimitValue) : `${settings.discountLimitValue}%`}. Above this, the owner's PIN is required.
+                Limit: {settings.discountLimitType === "rs" ? rs(settings.discountLimitValue) : `${settings.discountLimitValue}%`}. Above this, the owner&apos;s PIN is required.
               </p>
             </div>
 
@@ -269,7 +269,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (o: Order) => void
               </label>
             )}
             {calc.finalDiscount > 0 && calc.overLimit && !can(profile, "discountNoLimit") && (
-              <p className="text-sm text-amber-700">Discount is above the limit: the owner's PIN will be required.</p>
+              <p className="text-sm text-amber-700">Discount is above the limit: the owner&apos;s PIN will be required.</p>
             )}
 
             <Button size="lg" className="w-full" disabled={!canPay || calc.sum === 0 && calc.due > 0} onClick={attemptPay}>

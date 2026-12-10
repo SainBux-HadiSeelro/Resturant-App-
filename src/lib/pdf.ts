@@ -72,3 +72,34 @@ export async function exportBillsPdf(opts: { restaurant: string; from: string; t
   });
   d.save(`bills_${opts.from}_${opts.to}.pdf`);
 }
+
+/** Menu as a PDF: active items grouped by category, with prices. */
+export async function exportMenuPdf(opts: { restaurant: string; address?: string; phone?: string; categories: string[]; items: { name: string; category: string; price: number; active: boolean }[] }) {
+  const { jsPDF, autoTable } = await load();
+  const d = new jsPDF({ unit: "mm", format: "a4" });
+  d.setFontSize(18);
+  d.text(opts.restaurant, 105, 16, { align: "center" });
+  d.setFontSize(10);
+  const sub = [opts.address, opts.phone].filter(Boolean).join(" · ");
+  if (sub) d.text(sub, 105, 22, { align: "center" });
+  d.setFontSize(13);
+  d.text("Menu", 105, sub ? 30 : 24, { align: "center" });
+  let y = sub ? 34 : 28;
+  const active = opts.items.filter((i) => i.active);
+  const cats = [...opts.categories, ...Array.from(new Set(active.map((i) => i.category))).filter((c) => !opts.categories.includes(c))];
+  for (const c of cats) {
+    const rows = active.filter((i) => i.category === c);
+    if (rows.length === 0) continue;
+    autoTable(d, {
+      startY: y,
+      head: [[c, "Price (Rs)"]],
+      body: rows.map((i) => [i.name, num(i.price)]),
+      styles: { fontSize: 10 },
+      headStyles: { fillColor: [234, 88, 12] },
+      columnStyles: { 1: { halign: "right", cellWidth: 35 } },
+      margin: { left: 30, right: 30 },
+    });
+    y = lastY(d) + 6;
+  }
+  d.save(`menu_${new Date().toISOString().slice(0, 10)}.pdf`);
+}

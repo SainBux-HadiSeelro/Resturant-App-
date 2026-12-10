@@ -1,8 +1,9 @@
 "use client";
 import { useRef, useState } from "react";
-import { Pencil, Plus, Trash2, Upload, Download } from "lucide-react";
+import { Pencil, Plus, Trash2, Upload, Download, FileDown } from "lucide-react";
 import { saveMenu as saveMenuAction } from "@/server/actions";
-import { call, useMenu } from "@/lib/hooks";
+import { call, useMenu, useSettings } from "@/lib/hooks";
+import { exportMenuPdf } from "@/lib/pdf";
 import { showError } from "@/lib/toast";
 import { rs, toRupees } from "@/lib/money";
 import { RequirePerm } from "@/components/AppShell";
@@ -56,6 +57,7 @@ export default function MenuPage() {
 
 function MenuEditor() {
   const { menu, loaded, setMenu, refresh } = useMenu();
+  const { settings } = useSettings();
   // Foran screen par badlo, phir server par save
   function saveMenu(m: Menu) {
     setMenu(m);
@@ -157,7 +159,13 @@ function MenuEditor() {
           <Upload className="h-4 w-4" /> Import from Excel/CSV
         </Button>
         <Button variant="outline" onClick={exportCsv}>
-          <Download className="h-4 w-4" /> Export
+          <Download className="h-4 w-4" /> Export CSV
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => exportMenuPdf({ restaurant: settings.name, address: settings.address, phone: settings.phone, categories: menu.categories, items: menu.items })}
+        >
+          <FileDown className="h-4 w-4" /> Export PDF
         </Button>
         <Button
           onClick={() => {

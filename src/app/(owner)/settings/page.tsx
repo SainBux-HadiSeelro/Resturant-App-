@@ -137,7 +137,7 @@ function SettingsForm() {
           <CardTitle>Discount limit</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p className="text-sm text-stone-500">If discount plus short payment is above this limit, the owner's PIN is required.</p>
+          <p className="text-sm text-stone-500">If discount plus short payment is above this limit, the owner&apos;s PIN is required.</p>
           <div className="flex max-w-xs gap-2">
             <Input inputMode="numeric" value={s.discountLimitValue} onChange={(e) => set("discountLimitValue", Number(e.target.value.replace(/[^\d]/g, "")) || 0)} />
             <Select className="w-24" value={s.discountLimitType} onChange={(e) => set("discountLimitType", e.target.value as "rs" | "pct")}>
@@ -183,7 +183,7 @@ function SettingsForm() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-stone-700">
           <ol className="list-decimal space-y-1 pl-5">
-            <li>Install the printer's Windows driver and set it as the default printer.</li>
+            <li>Install the printer&apos;s Windows driver and set it as the default printer.</li>
             <li>In printer settings, set paper to 80mm (72mm print area) and margins to zero.</li>
             <li>Create a Chrome shortcut like this so no print dialog appears:</li>
           </ol>
