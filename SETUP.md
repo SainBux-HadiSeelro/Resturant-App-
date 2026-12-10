@@ -34,4 +34,4 @@ Yeh PC on ho aur phone usi WiFi par ho. Phone ke browser me `http://<is-PC-ka-IP
 
 ## Backup
 Har hafte `backup-restaurant.bat` chalayein. File `backups\` folder me banti hai; use USB ya Google Drive me bhi rakhein.
-Wapis lane ke liye: `pg_restore -h localhost -U postgres -d restaurant -c backups\<file>.backup`
+Wapis lane ke liye: `pg_restore -d "<DATABASE_URL>" -c backups\<file>.backup`
