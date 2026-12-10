@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Plus, Printer, Trash2 } from "lucide-react";
@@ -146,7 +146,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
 
   function attemptPay(print: boolean) {
     if (!canPay) return;
-    setPrintReceipt(print);
+    printReceipt.current = print;
     if (calc.finalDiscount > 0 && calc.overLimit && !can(profile, "discountNoLimit")) {
       setPinOpen(true);
       return;
@@ -154,7 +154,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
     doPay();
   }
 
-  const [printReceipt, setPrintReceipt] = useState(true);
+  const printReceipt = useRef(true);
   async function doPay(pin?: string): Promise<string | null> {
     setBusy(true);
     const r = await call(() =>
@@ -172,7 +172,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
       return r.error;
     }
     setPinOpen(false);
-    onPaid({ order: r.data, print: printReceipt });
+    onPaid({ order: r.data, print: printReceipt.current });
     return null;
   }
 
