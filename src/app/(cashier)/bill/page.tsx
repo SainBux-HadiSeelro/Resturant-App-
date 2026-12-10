@@ -315,12 +315,27 @@ function JustPaidScreen({ paid, autoPrint }: { paid: Order; autoPrint: boolean }
     const t = setTimeout(() => window.print(), 100);
     return () => clearTimeout(t);
   }, [autoPrint]);
+  // Bill paid = table free: thori der baad khud wapis tables par
+  const [left, setLeft] = useState<number | null>(paid.change > 0 ? 10 : 5);
+  useEffect(() => {
+    if (left === null) return;
+    if (left <= 0) {
+      router.push(backHref);
+      return;
+    }
+    const t = setTimeout(() => setLeft(left - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left, router, backHref]);
   return (
     <div className="mx-auto max-w-md space-y-4 p-4 text-center">
       <p className="text-2xl font-semibold text-emerald-700">Bill {paid.billNo} paid</p>
       {paid.change > 0 && <p className="text-3xl font-bold">Change: {rs(paid.change)}</p>}
+      <p className="text-sm text-stone-600">
+        {paid.type === "takeaway" ? "Order closed." : `Table ${paid.tableName ?? ""} is now free.`}
+        {left !== null && left > 0 && <> Going back in {left}s… <button className="underline" onClick={() => setLeft(null)}>Stay here</button></>}
+      </p>
       <div className="flex justify-center gap-2">
-        <Button variant="outline" onClick={() => window.print()}>
+        <Button variant="outline" onClick={() => { setLeft(null); window.print(); }}>
           <Printer className="h-4 w-4" /> {autoPrint ? "Reprint" : "Print receipt"}
         </Button>
         <Button size="lg" onClick={() => router.push(backHref)}>
