@@ -13,9 +13,9 @@ import { cn } from "@/lib/cn";
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }>; show: (u: UserProfile) => boolean };
 
 const NAV: NavItem[] = [
+  { href: "/dashboard/", label: "Dashboard", icon: BarChart3, show: (u) => can(u, "dashboard") },
   { href: "/tables/", label: "Tables", icon: LayoutGrid, show: () => true },
   { href: "/takeaway/", label: "Takeaway", icon: ShoppingBag, show: () => true },
-  { href: "/dashboard/", label: "Dashboard", icon: BarChart3, show: (u) => can(u, "dashboard") },
   { href: "/bills/", label: "Bills", icon: Files, show: (u) => can(u, "bills") },
   { href: "/reports/", label: "Reports", icon: ClipboardList, show: (u) => can(u, "reports") },
   { href: "/menu/", label: "Menu", icon: UtensilsCrossed, show: (u) => can(u, "menu") },
