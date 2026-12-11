@@ -193,7 +193,7 @@ function hourLabel(h: number) {
 }
 
 /** Din ki sale har ghante ki (Cash + Online stacked) */
-function HourlyChart({ day }: { day: string }) {
+function HourlyChart({ day, label }: { day: string; label: string }) {
   const r = usePoll(() => getHourly(day), `hourly:${day}`, 10000);
   const rows = r.data ?? [];
   const byHour = new Map(rows.map((x) => [x.hour, x]));
@@ -229,7 +229,7 @@ function HourlyChart({ day }: { day: string }) {
     <>
       <div className="mb-2 flex flex-wrap items-center gap-4 text-sm text-stone-600">
         <span>
-          Total today: <b className="text-stone-900">{rs(total)}</b>
+          Total {label}: <b className="text-stone-900">{rs(total)}</b>
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-sm bg-emerald-500" /> Cash
@@ -327,8 +327,8 @@ function Dashboard() {
   const s = sumOf(period);
   const { orders } = useOpenOrders();
   const { menu } = useMenu();
-  const [days, setDays] = useState<1 | 7 | 30 | 180>(1);
-  const from = dayKey(addDays(parseDayKey(today), -(days - 1)));
+  const [days, setDays] = useState<0 | 1 | 7 | 30 | 180>(1); // 0 = kal, 1 = aaj (ghante ke hisaab se)
+  const from = dayKey(addDays(parseDayKey(today), -(Math.max(days, 1) - 1)));
   const range = useSummaryRange(from, today, 30000);
 
   const chart = useMemo(() => {
@@ -514,17 +514,17 @@ function Dashboard() {
         <Card>
           <CardHeader>
             <CardTitle>
-              {days === 1 ? (
+              {days <= 1 ? (
                 <Clock className="h-5 w-5 text-orange-500" />
               ) : (
                 <CalendarDays className="h-5 w-5 text-orange-500" />
               )}{" "}
-              {days === 1
-                ? "Today's sales by hour (Rs)"
+              {days <= 1
+                ? `${days === 0 ? "Yesterday" : "Today"}'s sales by hour (Rs)`
                 : `Daily sales (Rs), last ${days} days`}
             </CardTitle>
             <div className="flex overflow-hidden rounded-xl text-sm ring-1 ring-stone-200">
-              {([1, 7, 30, 180] as const).map((d) => (
+              {([1, 0, 7, 30, 180] as const).map((d) => (
                 <button
                   key={d}
                   onClick={() => setDays(d)}
@@ -535,14 +535,18 @@ function Dashboard() {
                       : "bg-white hover:bg-stone-50",
                   )}
                 >
-                  {d === 1 ? "Today" : d === 180 ? "6 months" : `${d} days`}
+                  {d === 1 ? "Today" : d === 0 ? "Yesterday" : d === 180 ? "6 months" : `${d} days`}
                 </button>
               ))}
             </div>
           </CardHeader>
           <CardContent>
-            {days === 1 ? (
-              <HourlyChart day={today} />
+            {days <= 1 ? (
+              <HourlyChart
+                key={days}
+                day={days === 0 ? dayKey(addDays(parseDayKey(today), -1)) : today}
+                label={days === 0 ? "yesterday" : "today"}
+              />
             ) : (
               <>
                 <p className="mb-2 text-sm text-stone-500">
