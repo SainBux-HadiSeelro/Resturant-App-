@@ -5,6 +5,7 @@ export const PERMISSIONS = {
   dashboard: "View dashboard (live sales)",
   reports: "Reports and PDF export",
   bills: "Bills screen (see every bill, print duplicate copy)",
+  expenses: "Expenses (add daily expenses)",
   menu: "Edit menu and prices",
   settings: "Edit settings (name, tables, discount limit)",
   voidBill: "Void printed bills",
@@ -28,6 +29,8 @@ export interface MenuItem {
   category: string;
   price: number;
   active: boolean;
+  /** Lagat (cost price), sirf maalik / menu wale ko milti hai */
+  cost?: number;
 }
 
 export interface Menu {
@@ -137,6 +140,9 @@ export interface DailySummary {
   onlineBills: number;
   voidCount: number;
   voidTotal: number;
+  /** Bechi gayi cheezon ki lagat */
+  itemsCost: number;
+  expenses: number;
   items: Record<string, number>;
   itemNames?: Record<string, string>;
 }

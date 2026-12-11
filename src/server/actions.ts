@@ -174,11 +174,13 @@ async function pinOk(pin: string | undefined): Promise<boolean | "unset"> {
 
 export async function getMenu(): Promise<Result<Menu>> {
   return run(async () => {
-    await requireUser();
+    const u = await requireUser();
     const cats = await q<{ name: string }>("SELECT name FROM menu_categories ORDER BY sort, name");
-    const items = await q<{ id: string; name: string; category: string; price: number; active: boolean }>(
-      "SELECT id, name, category, price, active FROM menu_items ORDER BY sort, name",
+    const items = await q<{ id: string; name: string; category: string; price: number; active: boolean; cost?: number }>(
+      "SELECT id, name, category, price, active, cost FROM menu_items ORDER BY sort, name",
     );
+    // Lagat (cost) sirf unhe dikhe jo menu ya dashboard dekh sakte hain
+    if (!can(u, "menu") && !can(u, "dashboard")) for (const it of items) delete it.cost;
     return { categories: cats.map((c) => c.name), items };
   });
 }
@@ -193,13 +195,14 @@ export async function saveMenu(menu: Menu): Promise<Result<true>> {
       const cats = Array.from(new Set(menu.categories.map((x) => String(x).trim()).filter(Boolean)));
       for (const [i, name] of cats.entries()) await c.query("INSERT INTO menu_categories(name, sort) VALUES ($1, $2)", [name, i]);
       for (const [i, it] of menu.items.entries()) {
-        await c.query("INSERT INTO menu_items(id, name, category, price, active, sort) VALUES ($1,$2,$3,$4,$5,$6)", [
+        await c.query("INSERT INTO menu_items(id, name, category, price, active, sort, cost) VALUES ($1,$2,$3,$4,$5,$6,$7)", [
           String(it.id).slice(0, 60),
           String(it.name).slice(0, 120),
           String(it.category).slice(0, 60),
           Math.max(0, Math.round(Number(it.price) || 0)),
           !!it.active,
           i,
+          Math.max(0, Math.round(Number(it.cost) || 0)),
         ]);
       }
     });
@@ -293,11 +296,16 @@ export async function payOrder(id: string, input: PayInput & { pin?: string }): 
       }
       // Same number as the unpaid bill the customer already has, if one was printed
       const billNo = order.billNo ?? (await nextBillNo(c));
+      // Is waqt ki lagat bill par save (baad me cost badle to purana profit na badle)
+      const costs = await c.query<{ id: string; cost: number }>("SELECT id, cost FROM menu_items WHERE id = ANY($1)", [order.items.map((l) => l.itemId)]);
+      const costOf = new Map(costs.rows.map((r) => [r.id, Number(r.cost)]));
+      // Kisi item ki lagat abhi set nahi to NULL: hisaab baad me menu ki lagat se hoga, hamesha ke liye 0 nahi
+      const itemsCost = order.items.every((l) => (costOf.get(l.itemId) ?? 0) > 0) ? order.items.reduce((a, l) => a + costOf.get(l.itemId)! * l.qty, 0) : null;
       const up = await c.query(
         `UPDATE orders SET status = 'paid', bill_no = $2, subtotal = $3, discount = $4, short_paid = $5, total = $6,
-           payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10
+           payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10, items_cost = $11
          WHERE id = $1 RETURNING ${ORDER_COLS}`,
-        [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid)],
+        [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid), itemsCost],
       );
       return toOrder(up.rows[0]);
     });
@@ -387,6 +395,24 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
       GROUP BY 1, 2`,
     [from, to],
   );
+  // Purane bills (jin par lagat save nahi) ke liye menu ki maujooda lagat
+  const costs = await q<{ day: string; cost: string }>(
+    `SELECT to_char(o.closed_at, 'YYYY-MM-DD') AS day,
+            sum(coalesce(o.items_cost, (SELECT coalesce(sum((l->>'qty')::int * coalesce(m.cost, 0)), 0)
+                                          FROM jsonb_array_elements(o.items) l LEFT JOIN menu_items m ON m.id = l->>'itemId'))) AS cost
+       FROM orders o
+      WHERE o.status = 'paid' AND o.closed_at >= $1::date AND o.closed_at < $2::date + 1
+      GROUP BY 1`,
+    [from, to],
+  );
+  const exp = await q<{ day: string; amount: string }>(
+    `SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(amount) AS amount FROM expenses WHERE day >= $1::date AND day <= $2::date GROUP BY 1`,
+    [from, to],
+  );
+  // Jis din sirf kharcha hua (sale nahi), woh din bhi aaye
+  for (const e of exp)
+    if (!base.some((b) => b.day === e.day)) base.push({ day: e.day, bills: "0", sales: "0", dine: "0", take: "0", disc: "0", voids: "0", void_total: "0" });
+  base.sort((a, b) => a.day.localeCompare(b.day));
   return base.map((b) => {
     const s: DailySummary = {
       date: b.day,
@@ -404,6 +430,8 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
       onlineBills: Number(methodBills.find((m) => m.day === b.day)?.online_bills ?? 0),
       voidCount: Number(b.voids),
       voidTotal: Number(b.void_total),
+      itemsCost: Number(costs.find((c) => c.day === b.day)?.cost ?? 0),
+      expenses: Number(exp.find((e) => e.day === b.day)?.amount ?? 0),
       items: {},
       itemNames: {},
     };
@@ -521,5 +549,58 @@ export async function getToday(): Promise<Result<string>> {
   return run(async () => {
     const r = await q<{ d: string }>("SELECT to_char(now(), 'YYYY-MM-DD') AS d");
     return r[0].d;
+  });
+}
+
+/* ---------------- Expenses ---------------- */
+
+export type Expense = { id: string; day: string; category: string; note: string; amount: number; createdBy: string; createdAt: string };
+
+export async function listExpenses(from: string, to: string): Promise<Result<Expense[]>> {
+  return run(async () => {
+    const u = await requireUser();
+    if (!can(u, "expenses") && !can(u, "dashboard")) throw new AuthError("You don't have permission for this");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Invalid date.");
+    const rows = await q<{ id: string; day: string; category: string; note: string; amount: number; by: string | null; created_at: Date }>(
+      `SELECT e.id::text, to_char(e.day, 'YYYY-MM-DD') AS day, e.category, e.note, e.amount, u.name AS by, e.created_at
+         FROM expenses e LEFT JOIN users u ON u.id = e.created_by
+        WHERE e.day >= $1::date AND e.day <= $2::date ORDER BY e.day DESC, e.created_at DESC`,
+      [from, to],
+    );
+    return rows.map((r) => ({ id: r.id, day: r.day, category: r.category, note: r.note, amount: Number(r.amount), createdBy: r.by ?? "", createdAt: new Date(r.created_at).toISOString() }));
+  });
+}
+
+export async function addExpense(input: { day: string; category: string; note: string; amount: number }): Promise<Result<true>> {
+  return run(async () => {
+    const u = await requireUser("expenses");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UserError("Invalid date.");
+    const amount = Math.round(Number(input.amount) || 0);
+    if (amount <= 0) throw new UserError("Enter the amount.");
+    const category = String(input.category || "").trim().slice(0, 60);
+    if (!category) throw new UserError("Choose a type of expense.");
+    await q("INSERT INTO expenses(day, category, note, amount, created_by) VALUES ($1, $2, $3, $4, $5)", [
+      input.day,
+      category,
+      String(input.note || "").trim().slice(0, 200),
+      amount,
+      Number(u.uid),
+    ]);
+    return true as const;
+  });
+}
+
+export async function deleteExpense(id: string): Promise<Result<true>> {
+  return run(async () => {
+    const u = await requireUser("expenses");
+    // Staff sirf apna aaj ka kharcha hata sakta hai; maalik koi bhi
+    const r = await q<{ created_by: number | null; today: boolean }>(
+      "SELECT created_by, day = (now())::date AS today FROM expenses WHERE id = $1",
+      [id],
+    );
+    if (!r[0]) throw new UserError("Expense not found.");
+    if (u.role !== "owner" && (r[0].created_by !== Number(u.uid) || !r[0].today)) throw new UserError("Only the owner can remove this expense.");
+    await q("DELETE FROM expenses WHERE id = $1", [id]);
+    return true as const;
   });
 }

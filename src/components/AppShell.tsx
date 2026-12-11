@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, ChefHat, Files, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
+import { BarChart3, ChefHat, Files, HandCoins, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { can } from "@/lib/perms";
@@ -17,6 +17,7 @@ const NAV: NavItem[] = [
   { href: "/tables/", label: "Tables", icon: LayoutGrid, show: () => true },
   { href: "/takeaway/", label: "Takeaway", icon: ShoppingBag, show: () => true },
   { href: "/bills/", label: "Bills", icon: Files, show: (u) => can(u, "bills") },
+  { href: "/expenses/", label: "Expenses", icon: HandCoins, show: (u) => can(u, "expenses") },
   { href: "/reports/", label: "Reports", icon: ClipboardList, show: (u) => can(u, "reports") },
   { href: "/menu/", label: "Menu", icon: UtensilsCrossed, show: (u) => can(u, "menu") },
   { href: "/settings/", label: "Settings", icon: Settings, show: (u) => can(u, "settings") },
@@ -67,7 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
             <span className="whitespace-nowrap leading-tight">
               <span className="block truncate font-bold tracking-tight text-stone-900">{settings.name || "Restaurant POS"}</span>
-              <span className="block text-[11px] font-medium uppercase tracking-wider text-orange-600">Point of sale</span>
+              <span className="hidden text-[11px] font-medium uppercase tracking-wider text-orange-600 2xl:block">Point of sale</span>
             </span>
           </Link>
           <nav className="ml-2 hidden min-w-0 items-center gap-0.5 overflow-x-auto lg:flex">
@@ -77,11 +78,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <SyncBadge />
-            <span className="hidden items-center gap-2 rounded-full border border-stone-200 bg-white py-1 pl-1 pr-3 text-sm text-stone-700 md:flex">
+            <span className="hidden items-center gap-2 rounded-full border border-stone-200 bg-white p-1 text-sm text-stone-700 md:flex 2xl:pr-3" title={profile.name}>
               <span className="grid h-7 w-7 place-items-center rounded-full bg-stone-900 text-xs font-bold text-white">
                 {profile.name.trim().charAt(0).toUpperCase() || "?"}
               </span>
-              <span className="leading-tight">
+              <span className="hidden leading-tight 2xl:block">
                 {profile.name}
                 <span className="block text-[10px] uppercase tracking-wide text-stone-400">{profile.role}</span>
               </span>

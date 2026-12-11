@@ -1,22 +1,5 @@
 "use client";
-import {
-  BadgePercent,
-  Banknote,
-  BarChart3,
-  CalendarDays,
-  CalendarRange,
-  Clock,
-  Flame,
-  History,
-  type LucideIcon,
-  ReceiptText,
-  ShoppingBag,
-  Smartphone,
-  Sun,
-  TrendingUp,
-  Utensils,
-  Wallet,
-} from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, HandCoins, History, type LucideIcon, Package, PiggyBank, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingDown, TrendingUp, Utensils, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   Bar,
@@ -342,6 +325,8 @@ function Dashboard() {
   }, [range, days, today]);
 
   const online = s.online;
+  const gross = s.totalSales - s.itemsCost;
+  const net = gross - s.expenses;
   const openValue = orders.reduce((a, o) => a + o.subtotal, 0);
   const names = {
     ...Object.fromEntries(menu.items.map((i) => [i.id, i.name])),
@@ -437,17 +422,6 @@ function Dashboard() {
           sub={plural(s.onlineBills, "bill")}
         />
         <Stat
-          label="Discount"
-          icon={BadgePercent}
-          tone="rose"
-          value={rs(s.discount)}
-          sub={
-            s.voidCount
-              ? `${s.voidCount} void bill (${rs(s.voidTotal)})`
-              : undefined
-          }
-        />
-        <Stat
           label="Dine-in"
           value={rs(s.dineIn)}
           icon={Utensils}
@@ -467,9 +441,49 @@ function Dashboard() {
           sub={`${rs(openValue)} not yet paid`}
         />
         <Stat
+          label="Items cost"
+          icon={Package}
+          tone="amber"
+          value={rs(s.itemsCost)}
+          sub={s.totalSales && !s.itemsCost ? "Set cost prices in Menu" : "Cost of items sold"}
+        />
+        <Stat
           label="Average bill"
           icon={ReceiptText}
           value={rs(s.billCount ? s.totalSales / s.billCount : 0)}
+        />
+        <Stat
+          label="Gross profit"
+          icon={TrendingUp}
+          tone="emerald"
+          value={rs(gross)}
+          sub={s.totalSales ? `Sales − item cost (${rs(s.itemsCost)}) · ${Math.round((gross / s.totalSales) * 100)}%` : "Sales − item cost"}
+        />
+        <Stat
+          label="Expense"
+          icon={HandCoins}
+          tone="rose"
+          value={rs(s.expenses)}
+          sub="From the Expenses screen"
+        />
+        <Stat
+          label="Net profit"
+          icon={net >= 0 ? PiggyBank : TrendingDown}
+          tone={net >= 0 ? "emerald" : "rose"}
+          value={rs(net)}
+          sub="Gross profit − expense"
+          className={net >= 0 ? "ring-2 ring-emerald-200" : "ring-2 ring-rose-200"}
+        />
+        <Stat
+          label="Discount"
+          icon={BadgePercent}
+          tone="rose"
+          value={rs(s.discount)}
+          sub={
+            s.voidCount
+              ? `${s.voidCount} void bill (${rs(s.voidTotal)})`
+              : undefined
+          }
         />
       </div>
 

@@ -15,7 +15,7 @@ export function SyncBadge() {
       )}
     >
       <span className={cn("h-2 w-2 rounded-full", ok ? "bg-emerald-500" : "animate-pulse bg-red-500")} />
-      <span className="hidden sm:inline">{label}</span>
+      <span className="hidden 2xl:inline">{label}</span>
     </span>
   );
 }
