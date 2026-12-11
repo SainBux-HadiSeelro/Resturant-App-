@@ -4,6 +4,7 @@ export type Role = "owner" | "cashier";
 export const PERMISSIONS = {
   dashboard: "View dashboard (live sales)",
   reports: "Reports and PDF export",
+  bills: "Bills screen (see every bill, print duplicate copy)",
   menu: "Edit menu and prices",
   settings: "Edit settings (name, tables, discount limit)",
   voidBill: "Void printed bills",

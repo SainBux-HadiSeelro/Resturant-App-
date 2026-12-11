@@ -18,7 +18,7 @@ import type { Order } from "@/lib/types";
 
 export default function BillsPage() {
   return (
-    <RequirePerm perm="reports">
+    <RequirePerm perm="bills">
       <Bills />
     </RequirePerm>
   );

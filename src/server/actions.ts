@@ -419,7 +419,8 @@ export async function getSummaryRange(from: string, to: string): Promise<Result<
 
 export async function listBills(opts: { from: string; to: string; status: "paid" | "void" | "all"; offset: number; limit: number }): Promise<Result<Order[]>> {
   return run(async () => {
-    await requireUser("reports");
+    const u = await requireUser();
+    if (!can(u, "reports") && !can(u, "bills")) throw new AuthError("You don't have permission for this");
     const statuses = opts.status === "all" ? ["paid", "void"] : [opts.status];
     const lim = Math.min(Math.max(1, opts.limit), 5000);
     const rows = await q(
