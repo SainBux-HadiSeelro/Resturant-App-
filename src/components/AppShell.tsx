@@ -6,7 +6,6 @@ import { BarChart3, ChefHat, Files, HandCoins, ClipboardList, LayoutGrid, LogOut
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { can } from "@/lib/perms";
-import { useSettings } from "@/lib/hooks";
 import type { Permission, UserProfile } from "@/lib/types";
 import { cn } from "@/lib/cn";
 
@@ -28,7 +27,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const state = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const { settings } = useSettings();
   const [open, setOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -67,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ChefHat className="h-7 w-7" />
             </span>
             <span className="whitespace-nowrap leading-tight">
-              <span className="block truncate font-bold tracking-tight text-stone-900">{settings.name || "Restaurant POS"}</span>
+              <span className="block truncate text-2xl font-extrabold leading-none tracking-tight text-stone-900">Restaurant</span>
               <span className="hidden text-[11px] font-medium uppercase tracking-wider text-orange-600 2xl:block">Point of sale</span>
             </span>
           </Link>
