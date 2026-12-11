@@ -1,5 +1,5 @@
 "use client";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, HandCoins, History, type LucideIcon, Package, PiggyBank, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingDown, TrendingUp, Utensils, Wallet } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, HandCoins, History, type LucideIcon, PiggyBank, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingDown, TrendingUp, Utensils, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   Bar,
@@ -325,7 +325,8 @@ function Dashboard() {
   }, [range, days, today]);
 
   const online = s.online;
-  const gross = s.totalSales - s.itemsCost;
+  // Restaurant me har item ki alag lagat nahi lagti: saman Expenses me likha jata hai
+  const gross = s.totalSales;
   const net = gross - s.expenses;
   const openValue = orders.reduce((a, o) => a + o.subtotal, 0);
   const names = {
@@ -441,13 +442,6 @@ function Dashboard() {
           sub={`${rs(openValue)} not yet paid`}
         />
         <Stat
-          label="Items cost"
-          icon={Package}
-          tone="amber"
-          value={rs(s.itemsCost)}
-          sub={s.totalSales && !s.itemsCost ? "Set cost prices in Menu" : "Cost of items sold"}
-        />
-        <Stat
           label="Average bill"
           icon={ReceiptText}
           value={rs(s.billCount ? s.totalSales / s.billCount : 0)}
@@ -457,7 +451,7 @@ function Dashboard() {
           icon={TrendingUp}
           tone="emerald"
           value={rs(gross)}
-          sub={s.totalSales ? `Sales − item cost (${rs(s.itemsCost)}) · ${Math.round((gross / s.totalSales) * 100)}%` : "Sales − item cost"}
+          sub="Sales after discount"
         />
         <Stat
           label="Expense"

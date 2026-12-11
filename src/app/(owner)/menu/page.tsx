@@ -34,8 +34,8 @@ function newId(name: string, existing: MenuItem[]) {
 }
 
 /** CSV: name,category,price (Excel me "Save as CSV") */
-function parseCsv(text: string): { name: string; category: string; price: number; cost?: number }[] {
-  const out: { name: string; category: string; price: number; cost?: number }[] = [];
+function parseCsv(text: string): { name: string; category: string; price: number }[] {
+  const out: { name: string; category: string; price: number }[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
@@ -44,9 +44,7 @@ function parseCsv(text: string): { name: string; category: string; price: number
     const [name, category, priceStr] = parts;
     const price = toRupees(priceStr.replace(/[^\d.]/g, ""));
     if (!name || !category || !price) continue; // header row ya ghalat line chhor do
-    const costStr = parts[3] ?? "";
-    const cost = /\d/.test(costStr) ? toRupees(costStr.replace(/[^\d.]/g, "")) : undefined;
-    out.push({ name, category, price, cost });
+    out.push({ name, category, price });
   }
   return out;
 }
@@ -134,10 +132,10 @@ function MenuEditor() {
       if (!cats.includes(r.category)) cats.push(r.category);
       const ex = items.findIndex((i) => i.name.toLowerCase() === r.name.toLowerCase());
       if (ex >= 0) {
-        items[ex] = { ...items[ex], category: r.category, price: r.price, ...(r.cost !== undefined ? { cost: r.cost } : {}) };
+        items[ex] = { ...items[ex], category: r.category, price: r.price };
         updated++;
       } else {
-        items.push({ id: newId(r.name, items), name: r.name, category: r.category, price: r.price, cost: r.cost ?? 0, active: true });
+        items.push({ id: newId(r.name, items), name: r.name, category: r.category, price: r.price, active: true });
         added++;
       }
     }
@@ -147,7 +145,7 @@ function MenuEditor() {
     alert(`${added} new items added, ${updated} items updated.`);
   }
   function exportCsv() {
-    const lines = ["name,category,price,cost,active", ...menu.items.map((i) => `"${i.name}","${i.category}",${i.price},${i.cost ?? 0},${i.active ? "yes" : "no"}`)];
+    const lines = ["name,category,price,active", ...menu.items.map((i) => `"${i.name}","${i.category}",${i.price},${i.active ? "yes" : "no"}`)];
     const blob = new Blob([lines.join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -271,16 +269,6 @@ function MenuEditor() {
                 </div>
                 <div className="text-right text-lg font-bold text-orange-700">{rs(i.price)}</div>
               </div>
-              {i.cost ? (
-                <div className="mt-3 flex items-center justify-between rounded-xl bg-stone-50 px-3 py-1.5 text-sm">
-                  <span className="text-stone-500">Cost {rs(i.cost)}</span>
-                  <span className={i.price - i.cost >= 0 ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>
-                    Profit {rs(i.price - i.cost)} ({i.price ? Math.round(((i.price - i.cost) / i.price) * 100) : 0}%)
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-3 rounded-xl bg-amber-50 px-3 py-1.5 text-sm text-amber-700">No cost price set: tap ✎ to add</div>
-              )}
               <div className="mt-4 flex items-center gap-2 border-t border-stone-100 pt-3">
                 <button
                   role="switch"
@@ -324,7 +312,7 @@ function MenuEditor() {
       <Dialog open={importOpen} onClose={() => setImportOpen(false)} title="Import menu from Excel/CSV" className="max-w-lg">
         <div className="space-y-3 text-sm">
           <p className="text-stone-600">
-            Make columns in Excel: <b>name, category, price</b> and optionally <b>cost</b>. Then &quot;Save As &gt; CSV&quot; and choose the file, or copy rows from Excel and paste below. Existing items get their price updated.
+            Make 3 columns in Excel: <b>name, category, price</b>. Then &quot;Save As &gt; CSV&quot; and choose the file, or copy rows from Excel and paste below. Existing items get their price updated.
           </p>
           <input
             ref={fileRef}
@@ -336,7 +324,7 @@ function MenuEditor() {
               if (f) setImportText(await f.text());
             }}
           />
-          <Textarea rows={8} value={importText} onChange={(e) => setImportText(e.target.value)} placeholder={"Doodh Patti, Chai, 80, 45\nChicken Karahi (Half), Karahi, 1200, 750"} />
+          <Textarea rows={8} value={importText} onChange={(e) => setImportText(e.target.value)} placeholder={"Doodh Patti, Chai, 80\nChicken Karahi (Half), Karahi, 1200"} />
           <Button className="w-full" onClick={() => doImport(importText)} disabled={!importText.trim()}>
             Import
           </Button>
@@ -351,8 +339,6 @@ function ItemForm({ item, categories, onSave }: { item: MenuItem; categories: st
   const [category, setCategory] = useState(item.category || categories[0] || "");
   const [customCat, setCustomCat] = useState("");
   const [price, setPrice] = useState(item.price ? String(item.price) : "");
-  const [cost, setCost] = useState(item.cost ? String(item.cost) : "");
-  const margin = toRupees(price) - toRupees(cost);
   const finalCat = category === "__new" ? customCat.trim() : category;
   return (
     <form
@@ -360,7 +346,7 @@ function ItemForm({ item, categories, onSave }: { item: MenuItem; categories: st
       onSubmit={(e) => {
         e.preventDefault();
         if (!name.trim() || !finalCat || !toRupees(price)) return;
-        onSave({ ...item, name: name.trim(), category: finalCat, price: toRupees(price), cost: toRupees(cost) });
+        onSave({ ...item, name: name.trim(), category: finalCat, price: toRupees(price) });
       }}
     >
       <div>
@@ -382,15 +368,6 @@ function ItemForm({ item, categories, onSave }: { item: MenuItem; categories: st
       <div>
         <Label>Price (Rs)</Label>
         <Input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ""))} required />
-      </div>
-      <div>
-        <Label>Cost price (Rs): what it costs you to make</Label>
-        <Input inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value.replace(/[^\d]/g, ""))} placeholder="0" />
-        {toRupees(cost) > 0 && toRupees(price) > 0 && (
-          <p className={margin >= 0 ? "mt-1 text-sm text-emerald-700" : "mt-1 text-sm text-red-600"}>
-            Profit per item: Rs {margin.toLocaleString("en-PK")} ({Math.round((margin / toRupees(price)) * 100)}%)
-          </p>
-        )}
       </div>
       <Button type="submit" className="w-full">
         Save
