@@ -7,7 +7,8 @@ import { Stat } from "@/components/Stat";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EMPTY_SUMMARY, mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
-import { useMenu, useOpenOrders, useToday } from "@/lib/hooks";
+import { useMenu, useOpenOrders, usePoll, useToday } from "@/lib/hooks";
+import { getHourly, type HourRow } from "@/server/actions";
 import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
@@ -82,6 +83,64 @@ function PaymentTowers({ cash, online, cashBills, onlineBills, label }: { cash: 
               <t.icon className="h-5 w-5" /> {t.name}
             </span>
           ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function hourLabel(h: number) {
+  const ampm = h < 12 ? "am" : "pm";
+  return `${h % 12 || 12}${ampm}`;
+}
+
+/** Din ki sale har ghante ki (Cash + Online stacked) */
+function HourlyCard({ day, title }: { day: string; title: string }) {
+  const r = usePoll(() => getHourly(day), `hourly:${day}`, 10000);
+  const rows = r.data ?? [];
+  const byHour = new Map(rows.map((x) => [x.hour, x]));
+  const nowH = new Date().getHours();
+  const first = rows.length ? Math.min(rows[0].hour, nowH) : Math.max(0, nowH - 6);
+  const last = rows.length ? Math.max(rows[rows.length - 1].hour, day === dayKey() ? nowH : 0) : nowH;
+  const start = Math.max(0, Math.min(first, last - 7));
+  const data = [] as { label: string; cash: number; online: number; bills: number }[];
+  for (let h = start; h <= Math.max(last, start + 7) && h < 24; h++) {
+    const x = byHour.get(h);
+    data.push({ label: hourLabel(h), cash: x?.cash ?? 0, online: x?.online ?? 0, bills: x?.bills ?? 0 });
+  }
+  const best = rows.reduce<HourRow | null>((b, x) => (!b || x.sales > b.sales ? x : b), null);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <Clock className="text-orange-500" /> {title} by hour
+        </CardTitle>
+        {best && (
+          <span className="flex items-center gap-1 rounded-full bg-orange-50 px-3 py-1 text-sm font-medium text-orange-700">
+            <Flame className="h-4 w-4" /> Busiest: {hourLabel(best.hour)}–{hourLabel((best.hour + 1) % 24)} ({rs(best.sales)})
+          </span>
+        )}
+      </CardHeader>
+      <CardContent>
+        <div className="mb-2 flex gap-4 text-sm text-stone-600">
+          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-emerald-500" /> Cash</span>
+          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-sky-500" /> Online</span>
+        </div>
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barCategoryGap="20%">
+              <CartesianGrid vertical={false} stroke="#e7e5e4" />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#78716c" }} tickLine={false} axisLine={{ stroke: "#d6d3d1" }} interval={0} />
+              <YAxis tick={{ fontSize: 11, fill: "#78716c" }} tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => (v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v))} allowDecimals={false} />
+              <Tooltip
+                cursor={{ fill: "#f5f5f4" }}
+                formatter={(v, name) => [rs(Number(v)), name === "cash" ? "Cash" : "Online"]}
+                labelFormatter={(l, p) => `${l} · ${p?.[0]?.payload?.bills ?? 0} bills`}
+              />
+              <Bar dataKey="cash" stackId="a" fill="#10b981" stroke="#fff" strokeWidth={1} maxBarSize={36} />
+              <Bar dataKey="online" stackId="a" fill="#0ea5e9" stroke="#fff" strokeWidth={1} radius={[4, 4, 0, 0]} maxBarSize={36} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </CardContent>
     </Card>
@@ -201,6 +260,8 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      <HourlyCard day={period === "yesterday" ? ranges.yesterday.from : today} title={period === "yesterday" ? "Yesterday" : "Today"} />
 
       <div className="grid gap-4">
         <Card>

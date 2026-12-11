@@ -431,6 +431,29 @@ export async function getSummaryRange(from: string, to: string): Promise<Result<
   });
 }
 
+export type HourRow = { hour: number; bills: number; sales: number; cash: number; online: number };
+
+/** Ek din ki sale ghante ke hisaab se (Cash / Online alag) */
+export async function getHourly(day: string): Promise<Result<HourRow[]>> {
+  return run(async () => {
+    const u = await requireUser();
+    if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("You don't have permission for this");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError("Invalid date.");
+    const rows = await q<{ hour: number; bills: string; sales: string; cash: string; online: string }>(
+      `SELECT extract(hour FROM closed_at)::int AS hour,
+              count(*) AS bills,
+              coalesce(sum(total), 0) AS sales,
+              coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' = 'cash') - change), 0) AS cash,
+              coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')), 0) AS online
+         FROM orders
+        WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $1::date + 1
+        GROUP BY 1 ORDER BY 1`,
+      [day],
+    );
+    return rows.map((r) => ({ hour: Number(r.hour), bills: Number(r.bills), sales: Number(r.sales), cash: Number(r.cash), online: Number(r.online) }));
+  });
+}
+
 export async function listBills(opts: { from: string; to: string; status: "paid" | "void" | "all"; offset: number; limit: number }): Promise<Result<Order[]>> {
   return run(async () => {
     const u = await requireUser();
