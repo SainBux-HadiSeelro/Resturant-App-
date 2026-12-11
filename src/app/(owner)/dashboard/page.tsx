@@ -1,5 +1,5 @@
 "use client";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, CreditCard, Flame, History, type LucideIcon, ReceiptText, ShoppingBag, Sun, TrendingUp, Utensils } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, History, type LucideIcon, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingUp, Utensils, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RequirePerm } from "@/components/AppShell";
@@ -35,6 +35,57 @@ function periodLabel(r: { from: string; to: string }) {
   const f = (k: string, withDay: boolean) =>
     parseDayKey(k).toLocaleDateString("en-GB", withDay ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "short" });
   return r.from === r.to ? f(r.from, true) : `${f(r.from, false)} – ${f(r.to, false)}`;
+}
+
+function plural(n: number, w: string) {
+  return `${n} ${n === 1 ? w : w + "s"}`;
+}
+
+/** Cash aur Online ke "towers": kitni raqam aur kitne bills */
+function PaymentTowers({ cash, online, cashBills, onlineBills, label }: { cash: number; online: number; cashBills: number; onlineBills: number; label: string }) {
+  const max = Math.max(cash, online, 1);
+  const total = cash + online;
+  const towers = [
+    { key: "cash", name: "Cash", icon: Banknote, amount: cash, bills: cashBills, bar: "from-emerald-400 to-emerald-600", soft: "bg-emerald-50 text-emerald-700" },
+    { key: "online", name: "Online", icon: Smartphone, amount: online, bills: onlineBills, bar: "from-sky-400 to-sky-600", soft: "bg-sky-50 text-sky-700" },
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <Wallet className="text-orange-500" /> Cash vs Online: {label.toLowerCase()}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex h-64 items-end justify-around gap-6 border-b border-stone-200 px-4">
+          {towers.map((t) => {
+            const pct = total ? Math.round((t.amount / total) * 100) : 0;
+            return (
+              <div key={t.key} className="flex h-full w-28 flex-col items-center justify-end gap-2" title={`${t.name}: ${rs(t.amount)}, ${plural(t.bills, "bill")}`}>
+                <div className="text-center">
+                  <div className="text-lg font-bold tabular-nums text-stone-900">{rs(t.amount)}</div>
+                  <div className="text-xs text-stone-500">
+                    {plural(t.bills, "bill")} · {pct}%
+                  </div>
+                </div>
+                <div
+                  className={cn("w-full rounded-t-2xl bg-gradient-to-t shadow-md transition-all duration-500", t.bar)}
+                  style={{ height: `${Math.max(3, (t.amount / max) * 100) * 0.7}%` }}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex justify-around gap-6 px-4">
+          {towers.map((t) => (
+            <span key={t.key} className={cn("flex w-28 items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-semibold", t.soft)}>
+              <t.icon className="h-5 w-5" /> {t.name}
+            </span>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function DashboardPage() {
@@ -74,7 +125,7 @@ function Dashboard() {
     return out;
   }, [range, days, today]);
 
-  const online = s.card + s.jazzcash + s.easypaisa;
+  const online = s.online;
   const openValue = orders.reduce((a, o) => a + o.subtotal, 0);
   const names = { ...Object.fromEntries(menu.items.map((i) => [i.id, i.name])), ...(s.itemNames ?? {}) };
   const top = Object.entries(s.items ?? {})
@@ -117,8 +168,8 @@ function Dashboard() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} ${s.billCount === 1 ? "bill" : "bills"}`} icon={TrendingUp} highlight />
-        <Stat label="Cash (in drawer)" value={rs(s.cash)} icon={Banknote} tone="emerald" />
-        <Stat label="Card / online" value={rs(online)} icon={CreditCard} tone="sky" sub={`Card ${num(s.card)} · JazzCash ${num(s.jazzcash)} · Easypaisa ${num(s.easypaisa)}`} />
+        <Stat label="Cash (in drawer)" value={rs(s.cash)} icon={Banknote} tone="emerald" sub={plural(s.cashBills, "bill")} />
+        <Stat label="Online" value={rs(online)} icon={Smartphone} tone="sky" sub={plural(s.onlineBills, "bill")} />
         <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(s.discount)} sub={s.voidCount ? `${s.voidCount} void bill (${rs(s.voidTotal)})` : undefined} />
         <Stat label="Dine-in" value={rs(s.dineIn)} icon={Utensils} tone="amber" />
         <Stat label="Takeaway" value={rs(s.takeaway)} icon={ShoppingBag} tone="violet" />
@@ -126,8 +177,33 @@ function Dashboard() {
         <Stat label="Average bill" icon={ReceiptText} value={rs(s.billCount ? s.totalSales / s.billCount : 0)} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <PaymentTowers cash={s.cash} online={online} cashBills={s.cashBills} onlineBills={s.onlineBills} label={PERIODS[period].label} />
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Flame className="h-5 w-5 text-orange-500" /> Top items: {PERIODS[period].label.toLowerCase()}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {top.length === 0 && <p className="text-sm text-stone-500">No bills yet.</p>}
+            {top.map(([id, q]) => (
+              <div key={id} title={`${names[id] ?? id}: ${q}`}>
+                <div className="flex justify-between text-sm">
+                  <span className="truncate">{names[id] ?? id}</span>
+                  <span className="tabular-nums text-stone-700">{q}</span>
+                </div>
+                <div className="mt-0.5 h-2 rounded-full bg-stone-100">
+                  <div className="h-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500" style={{ width: `${(q / maxQ) * 100}%` }} />
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4">
+        <Card>
           <CardHeader>
             <CardTitle>
               <CalendarDays className="h-5 w-5 text-orange-500" /> Daily sales (Rs), last {days} days
@@ -156,27 +232,6 @@ function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Flame className="h-5 w-5 text-orange-500" /> Top items: {PERIODS[period].label.toLowerCase()}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {top.length === 0 && <p className="text-sm text-stone-500">No bills yet.</p>}
-            {top.map(([id, q]) => (
-              <div key={id} title={`${names[id] ?? id}: ${q}`}>
-                <div className="flex justify-between text-sm">
-                  <span className="truncate">{names[id] ?? id}</span>
-                  <span className="tabular-nums text-stone-700">{q}</span>
-                </div>
-                <div className="mt-0.5 h-2 rounded-full bg-stone-100">
-                  <div className="h-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500" style={{ width: `${(q / maxQ) * 100}%` }} />
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
       </div>
       <p className="text-xs text-stone-500">Refreshes every 5 seconds. To view from a phone, the phone and this PC must be on the same WiFi.</p>
     </div>

@@ -62,13 +62,17 @@ export const DEFAULT_SETTINGS: Settings = {
   paperWidth: 80,
 };
 
-export type PayMethod = "cash" | "card" | "jazzcash" | "easypaisa";
+export type PayMethod = "cash" | "online" | "card" | "jazzcash" | "easypaisa";
 export const PAY_METHODS: Record<PayMethod, string> = {
   cash: "Cash",
+  online: "Online",
+  // Purane bills ke liye (ab payment screen par sirf Cash aur Online)
   card: "Card",
   jazzcash: "JazzCash",
   easypaisa: "Easypaisa",
 };
+/** Payment screen par yehi do options */
+export const PAY_CHOICES: PayMethod[] = ["cash", "online"];
 
 export interface OrderLine {
   itemId: string;
@@ -127,6 +131,10 @@ export interface DailySummary {
   card: number;
   jazzcash: number;
   easypaisa: number;
+  /** Cash ke ilawa sab (online + purane card/JazzCash/Easypaisa) */
+  online: number;
+  cashBills: number;
+  onlineBills: number;
   voidCount: number;
   voidTotal: number;
   items: Record<string, number>;

@@ -14,6 +14,9 @@ export const EMPTY_SUMMARY = (date: string): DailySummary => ({
   card: 0,
   jazzcash: 0,
   easypaisa: 0,
+  online: 0,
+  cashBills: 0,
+  onlineBills: 0,
   voidCount: 0,
   voidTotal: 0,
   items: {},
@@ -29,7 +32,7 @@ export function useSummaryRange(from: string, to: string, intervalMs = 5000) {
 export function mergeSummaries(list: DailySummary[], label = "range"): DailySummary {
   const m = EMPTY_SUMMARY(label);
   for (const s of list) {
-    for (const k of ["totalSales", "billCount", "dineIn", "takeaway", "discount", "cash", "card", "jazzcash", "easypaisa", "voidCount", "voidTotal"] as const) {
+    for (const k of ["totalSales", "billCount", "dineIn", "takeaway", "discount", "cash", "card", "jazzcash", "easypaisa", "online", "cashBills", "onlineBills", "voidCount", "voidTotal"] as const) {
       m[k] += s[k] ?? 0;
     }
     for (const [id, q] of Object.entries(s.items ?? {})) m.items[id] = (m.items[id] ?? 0) + q;

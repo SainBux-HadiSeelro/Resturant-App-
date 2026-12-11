@@ -368,6 +368,13 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
       GROUP BY 1, 2`,
     [from, to],
   );
+  const methodBills = await q<{ day: string; cash_bills: string; online_bills: string }>(
+    `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day,
+            count(*) FILTER (WHERE payments @> '[{"method":"cash"}]') AS cash_bills,
+            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')) AS online_bills
+       FROM orders WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $2::date + 1 GROUP BY 1`,
+    [from, to],
+  );
   const change = await q<{ day: string; change: string }>(
     `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day, sum(change) AS change FROM orders
       WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $2::date + 1 GROUP BY 1`,
@@ -392,12 +399,19 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
       card: 0,
       jazzcash: 0,
       easypaisa: 0,
+      online: 0,
+      cashBills: Number(methodBills.find((m) => m.day === b.day)?.cash_bills ?? 0),
+      onlineBills: Number(methodBills.find((m) => m.day === b.day)?.online_bills ?? 0),
       voidCount: Number(b.voids),
       voidTotal: Number(b.void_total),
       items: {},
       itemNames: {},
     };
-    for (const p of pays) if (p.day === b.day && p.method in s) (s as unknown as Record<string, number>)[p.method] += Number(p.amount);
+    for (const p of pays) {
+      if (p.day !== b.day) continue;
+      if (p.method !== "cash") s.online += Number(p.amount);
+      if (p.method !== "online" && p.method in s) (s as unknown as Record<string, number>)[p.method] += Number(p.amount);
+    }
     s.cash -= Number(change.find((c) => c.day === b.day)?.change ?? 0);
     for (const it of items)
       if (it.day === b.day) {

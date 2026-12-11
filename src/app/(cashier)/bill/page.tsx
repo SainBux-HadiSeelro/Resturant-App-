@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Ban, CheckCircle2, CircleCheckBig, Plus, Printer, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, Smartphone, CheckCircle2, CircleCheckBig, Plus, Printer, Trash2, Wallet } from "lucide-react";
 import { call, useOrder, useSettings } from "@/lib/hooks";
 import { payOrder, voidOrder } from "@/server/actions";
 import { computePayment, subtotalOf } from "@/lib/payment";
@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, Badge } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { PAY_METHODS, type Order, type PayMethod } from "@/lib/types";
+import { PAY_CHOICES, PAY_METHODS, type Order, type PayMethod } from "@/lib/types";
 import { cn } from "@/lib/cn";
 
 export default function BillPage() {
@@ -225,13 +225,27 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
               <div className="space-y-2">
                 {rows.map((r, i) => (
                   <div key={i} className="flex gap-2">
-                    <Select className="w-36 shrink-0" value={r.method} onChange={(e) => setRow(i, { method: e.target.value as PayMethod })}>
-                      {Object.entries(PAY_METHODS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </Select>
+                    <div className="flex shrink-0 overflow-hidden rounded-xl ring-1 ring-stone-200" role="radiogroup" aria-label="Payment method">
+                      {PAY_CHOICES.map((m) => {
+                        const Icon = m === "cash" ? Banknote : Smartphone;
+                        const on = r.method === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            role="radio"
+                            aria-checked={on}
+                            onClick={() => setRow(i, { method: m })}
+                            className={cn(
+                              "flex items-center gap-1.5 px-3 text-sm font-medium transition-colors",
+                              on ? (m === "cash" ? "bg-emerald-600 text-white" : "bg-sky-600 text-white") : "bg-white text-stone-600 hover:bg-stone-50",
+                            )}
+                          >
+                            <Icon className="h-5 w-5" /> {PAY_METHODS[m]}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <Input inputMode="numeric" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value.replace(/[^\d]/g, "") })} placeholder="Amount" />
                     <Button variant="secondary" onClick={() => fillRemaining(i)} title="Fill remaining amount">
                       Full
@@ -245,7 +259,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
                 ))}
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => setRows((r) => [...r, { method: r.some((x) => x.method === "cash") ? "card" : "cash", amount: "" }])}>
+                <Button variant="outline" size="sm" onClick={() => setRows((r) => [...r, { method: r.some((x) => x.method === "cash") ? "online" : "cash", amount: "" }])}>
                   <Plus className="h-4 w-4" /> Split payment
                 </Button>
                 {rows.length === 1 && rows[0].method === "cash" &&

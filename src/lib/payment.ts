@@ -1,5 +1,6 @@
 import { toRupees } from "./money";
 import type { OrderLine, Payment, Settings } from "./types";
+import { PAY_METHODS } from "./types";
 
 export function subtotalOf(items: OrderLine[]) {
   return items.reduce((s, l) => s + l.price * l.qty, 0);
@@ -20,7 +21,9 @@ export function computePayment(subtotal: number, input: PayInput, settings: Pick
   const v = Math.max(0, Number(input.discountValue) || 0);
   const manual = Math.min(subtotal, toRupees(input.discountMode === "rs" ? v : (subtotal * Math.min(v, 100)) / 100));
   const due = subtotal - manual;
-  const payments: Payment[] = input.payments.map((p) => ({ method: p.method, amount: Math.max(0, toRupees(p.amount)) })).filter((p) => p.amount > 0);
+  const payments: Payment[] = input.payments
+    .map((p) => ({ method: p.method, amount: Math.max(0, toRupees(p.amount)) }))
+    .filter((p) => p.amount > 0 && p.method in PAY_METHODS);
   const sum = payments.reduce((s, p) => s + p.amount, 0);
   const nonCash = payments.filter((p) => p.method !== "cash").reduce((s, p) => s + p.amount, 0);
   const cash = sum - nonCash;

@@ -22,15 +22,15 @@ export async function exportSummaryPdf(opts: { restaurant: string; from: string;
   const t = opts.total;
   autoTable(d, {
     startY: 25,
-    head: [["Total sales", "Bills", "Cash", "Card", "JazzCash", "Easypaisa", "Discount", "Void"]],
-    body: [[num(t.totalSales), String(t.billCount), num(t.cash), num(t.card), num(t.jazzcash), num(t.easypaisa), num(t.discount), `${t.voidCount} (${num(t.voidTotal)})`]],
+    head: [["Total sales", "Bills", "Cash", "Cash bills", "Online", "Online bills", "Discount", "Void"]],
+    body: [[num(t.totalSales), String(t.billCount), num(t.cash), String(t.cashBills), num(t.online), String(t.onlineBills), num(t.discount), `${t.voidCount} (${num(t.voidTotal)})`]],
     styles: { fontSize: 9 },
     headStyles: { fillColor: [234, 88, 12] },
   });
   autoTable(d, {
     startY: lastY(d) + 6,
-    head: [["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Card/online", "Discount"]],
-    body: opts.days.map((s) => [s.date, String(s.billCount), num(s.totalSales), num(s.dineIn), num(s.takeaway), num(s.cash), num(s.card + s.jazzcash + s.easypaisa), num(s.discount)]),
+    head: [["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Online", "Discount"]],
+    body: opts.days.map((s) => [s.date, String(s.billCount), num(s.totalSales), num(s.dineIn), num(s.takeaway), num(s.cash), num(s.online), num(s.discount)]),
     styles: { fontSize: 8 },
     headStyles: { fillColor: [68, 64, 60] },
   });

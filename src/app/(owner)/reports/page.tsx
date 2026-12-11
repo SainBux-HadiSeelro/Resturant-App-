@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, ClipboardList, CreditCard, FileDown, Flame, ReceiptText, TrendingUp } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, ClipboardList, FileDown, Flame, ReceiptText, Smartphone, TrendingUp } from "lucide-react";
 import { PageTitle } from "@/components/PageHeader";
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
@@ -105,8 +105,8 @@ function Reports() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat label="Total sales" value={rs(total.totalSales)} sub={`${total.billCount} bills`} icon={TrendingUp} highlight />
-            <Stat label="Cash" value={rs(total.cash)} icon={Banknote} tone="emerald" />
-            <Stat icon={CreditCard} tone="sky" label="Card / online" value={rs(total.card + total.jazzcash + total.easypaisa)} sub={`Card ${num(total.card)} · JC ${num(total.jazzcash)} · EP ${num(total.easypaisa)}`} />
+            <Stat label="Cash" value={rs(total.cash)} icon={Banknote} tone="emerald" sub={`${total.cashBills} ${total.cashBills === 1 ? "bill" : "bills"}`} />
+            <Stat icon={Smartphone} tone="sky" label="Online" value={rs(total.online)} sub={`${total.onlineBills} ${total.onlineBills === 1 ? "bill" : "bills"}`} />
             <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(total.discount)} sub={total.voidCount ? `${total.voidCount} void (${rs(total.voidTotal)})` : undefined} />
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
@@ -117,7 +117,7 @@ function Reports() {
               <table className="w-full text-sm tabular-nums">
                 <thead className="bg-stone-50 text-left text-stone-500">
                   <tr>
-                    {["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Card/online", "Discount"].map((h) => (
+                    {["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Online", "Discount"].map((h) => (
                       <th key={h} className="px-3 py-2 font-medium">{h}</th>
                     ))}
                   </tr>
@@ -134,7 +134,7 @@ function Reports() {
                       <td className="px-3 py-2">{num(s.dineIn)}</td>
                       <td className="px-3 py-2">{num(s.takeaway)}</td>
                       <td className="px-3 py-2">{num(s.cash)}</td>
-                      <td className="px-3 py-2">{num(s.card + s.jazzcash + s.easypaisa)}</td>
+                      <td className="px-3 py-2">{num(s.online)}</td>
                       <td className="px-3 py-2">{num(s.discount)}</td>
                     </tr>
                   ))}
