@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Minus, Plus, StickyNote, Trash2 } from "lucide-react";
+import { Minus, Plus, ShoppingCart, StickyNote, Trash2 } from "lucide-react";
+import { iconFor } from "@/lib/itemIcon";
 import { Dialog } from "./ui/dialog";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -29,10 +30,20 @@ export function OrderPanel({
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 space-y-2 overflow-y-auto">
-        {lines.length === 0 && <p className="py-8 text-center text-stone-400">Pick items from the menu</p>}
-        {lines.map((l, idx) => (
-          <div key={`${l.itemId}-${idx}`} className="rounded-lg border border-stone-200 bg-white p-2">
+        {lines.length === 0 && (
+          <div className="flex flex-col items-center gap-2 py-10 text-center text-stone-400">
+            <ShoppingCart className="h-10 w-10 text-stone-300" />
+            Pick items from the menu
+          </div>
+        )}
+        {lines.map((l, idx) => {
+          const Icon = iconFor(l.name);
+          return (
+          <div key={`${l.itemId}-${idx}`} className="rounded-xl border border-stone-200/80 bg-white p-2 shadow-sm">
             <div className="flex items-center gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-orange-50 text-orange-600">
+                <Icon className="h-4 w-4" />
+              </span>
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{l.name}</div>
                 <div className="text-xs text-stone-500">
@@ -41,11 +52,11 @@ export function OrderPanel({
               </div>
               {!readOnly && (
                 <div className="flex items-center gap-1">
-                  <button aria-label="Decrease" className="rounded-lg bg-stone-100 p-2 hover:bg-stone-200" onClick={() => update(idx, { qty: l.qty - 1 })}>
+                  <button aria-label="Decrease" className="rounded-lg bg-stone-100 p-2 hover:bg-orange-100 hover:text-orange-700" onClick={() => update(idx, { qty: l.qty - 1 })}>
                     <Minus className="h-4 w-4" />
                   </button>
                   <span className="w-7 text-center font-semibold">{l.qty}</span>
-                  <button aria-label="Increase" className="rounded-lg bg-stone-100 p-2 hover:bg-stone-200" onClick={() => update(idx, { qty: l.qty + 1 })}>
+                  <button aria-label="Increase" className="rounded-lg bg-stone-100 p-2 hover:bg-orange-100 hover:text-orange-700" onClick={() => update(idx, { qty: l.qty + 1 })}>
                     <Plus className="h-4 w-4" />
                   </button>
                   <button
@@ -67,7 +78,8 @@ export function OrderPanel({
             </div>
             {l.note && <div className="mt-1 text-xs italic text-orange-700">Note: {l.note}</div>}
           </div>
-        ))}
+          );
+        })}
       </div>
       <Dialog open={noteIdx !== null} onClose={() => setNoteIdx(null)} title="Item note">
         <form
@@ -84,8 +96,8 @@ export function OrderPanel({
           </Button>
         </form>
       </Dialog>
-      <div className="mt-3 flex items-center justify-between border-t border-stone-200 pt-3 text-lg">
-        <span>Subtotal</span>
+      <div className="mt-3 flex items-center justify-between rounded-xl bg-stone-900 px-4 py-3 text-lg text-white">
+        <span className="text-stone-300">Subtotal</span>
         <span className="font-bold">{rs(subtotalOf(lines))}</span>
       </div>
     </div>

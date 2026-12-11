@@ -22,7 +22,7 @@ export function Receipt({ order, settings, preview }: { order: Order; settings: 
   const hr = <div style={{ borderTop: "1px dashed #000", margin: "4px 0" }} />;
 
   return (
-    <div id="receipt" style={{ width, ["--receipt-width" as string]: width }} className="mx-auto bg-white p-2 shadow-sm ring-1 ring-stone-200">
+    <div id="receipt" style={{ width, ["--receipt-width" as string]: width }} className="mx-auto bg-white p-2 text-left shadow-sm ring-1 ring-stone-200">
       <div style={{ textAlign: "center" }}>
         <div style={{ fontSize: 16, fontWeight: 700 }}>{settings.name}</div>
         {settings.address && <div>{settings.address}</div>}

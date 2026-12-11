@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Pencil, UserPlus } from "lucide-react";
+import { Pencil, UserPlus, Users as UsersIcon } from "lucide-react";
+import { PageTitle } from "@/components/PageHeader";
 import { createUser, listUsers, updateUser } from "@/server/actions";
 import { call, usePoll } from "@/lib/hooks";
 import { RequirePerm } from "@/components/AppShell";
@@ -33,7 +34,7 @@ function Users() {
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4">
       <div className="flex items-center gap-2">
-        <h1 className="mr-auto text-xl font-semibold">Users and access</h1>
+        <PageTitle icon={UsersIcon} title="Users and access" />
         <Button onClick={() => setAdding(true)}>
           <UserPlus className="h-4 w-4" /> New user
         </Button>

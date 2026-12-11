@@ -1,4 +1,5 @@
 "use client";
+import { ChefHat, LogIn } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -45,10 +46,15 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
+      <Card className="w-full max-w-sm shadow-xl shadow-orange-900/10">
         <CardContent className="p-6">
-          <h1 className="mb-1 text-2xl font-semibold text-orange-700">Restaurant POS</h1>
-          <p className="mb-6 text-sm text-stone-500">Log in to your account</p>
+          <div className="mb-6 text-center">
+            <span className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/40">
+              <ChefHat className="h-9 w-9" />
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight text-stone-900">Restaurant POS</h1>
+            <p className="text-sm text-stone-500">Log in to your account</p>
+          </div>
           <form onSubmit={submit} className="space-y-4">
             <div>
               <Label htmlFor="username">Username</Label>
@@ -60,6 +66,7 @@ export default function LoginPage() {
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             <Button type="submit" className="w-full" size="lg" disabled={busy}>
+              <LogIn className="h-5 w-5" />
               {busy ? "Logging in…" : "Login"}
             </Button>
             <p className="text-center text-xs text-stone-500">Forgot your password? The owner can set a new one from the Users screen.</p>

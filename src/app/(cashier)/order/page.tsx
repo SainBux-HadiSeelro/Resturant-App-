@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRightLeft, Printer, Receipt, XCircle } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Printer, Receipt, ShoppingBag, TriangleAlert, Utensils, XCircle } from "lucide-react";
 import { useMenu, useOpenOrders, useOrder, useSettings } from "@/lib/hooks";
 import { cancelOrder, createOrder, moveOrderTable, printBill, setOrderItems } from "@/server/actions";
 import { Receipt as ReceiptView } from "@/components/Receipt";
@@ -168,18 +168,21 @@ function OrderScreen() {
   const freeTables = settings.tables.filter((t) => !openOrders.some((o) => o.type === "dine_in" && o.table === t.id));
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col gap-3 p-3 lg:flex-row">
+    <div className="flex h-[calc(100vh-4rem)] flex-col gap-3 p-3 lg:flex-row">
       <section className="min-h-0 flex-1 lg:flex-[3]">
         <MenuGrid menu={menu} onAdd={add} />
       </section>
-      <aside className="flex min-h-[40vh] flex-col rounded-xl border border-stone-200 bg-stone-50 p-3 lg:w-96 lg:flex-none">
+      <aside className="flex min-h-[40vh] flex-col rounded-2xl border border-stone-200/80 bg-white/90 p-3 shadow-lg shadow-stone-200/60 backdrop-blur lg:w-96 lg:flex-none">
         <div className="mb-3 flex items-center gap-2">
-          <Link href={type === "takeaway" ? "/takeaway/" : "/tables/"} className="rounded p-1 hover:bg-stone-200" aria-label="Back">
+          <Link href={type === "takeaway" ? "/takeaway/" : "/tables/"} className="rounded-xl p-2 text-stone-600 hover:bg-stone-100" aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <h1 className="text-lg font-semibold">{title}</h1>
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+            {type === "takeaway" ? <ShoppingBag className="h-5 w-5" /> : <Utensils className="h-5 w-5" />}
+          </span>
+          <h1 className="text-lg font-bold tracking-tight">{title}</h1>
           {order && type === "dine_in" && (
-            <button className="ml-auto flex items-center gap-1 text-sm text-stone-600 hover:underline" onClick={() => setMoveOpen(true)}>
+            <button className="ml-auto flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-stone-600 hover:bg-stone-100" onClick={() => setMoveOpen(true)}>
               <ArrowRightLeft className="h-4 w-4" /> Move table
             </button>
           )}
@@ -188,19 +191,22 @@ function OrderScreen() {
           <OrderPanel lines={lines} onChange={change} readOnly={!editable} />
         </div>
         {order?.billPrintedAt && (
-          <p className={`mt-3 rounded-lg p-2 text-sm ${order.billPrintedTotal !== order.subtotal ? "bg-amber-50 text-amber-900" : "bg-sky-50 text-sky-900"}`}>
+          <p className={`mt-3 flex gap-2 rounded-xl p-2.5 text-sm ${order.billPrintedTotal !== order.subtotal ? "bg-amber-50 text-amber-900 ring-1 ring-amber-200" : "bg-sky-50 text-sky-900 ring-1 ring-sky-200"}`}>
+            {order.billPrintedTotal !== order.subtotal ? <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" /> : <Printer className="mt-0.5 h-4 w-4 shrink-0" />}
+            <span>
             Bill {order.billNo} given to customer
             {order.billPrintedTotal !== order.subtotal ? ". Items changed since: print the bill again." : "."}
+            </span>
           </p>
         )}
         <div className="mt-3 grid grid-cols-[auto_1fr_1fr] gap-2">
-          <Button variant="outline" size="lg" disabled={!order} onClick={() => setCancelOpen(true)} title="Cancel order">
+          <Button variant="outline" size="lg" className="px-4 text-red-600 hover:border-red-300 hover:bg-red-50" disabled={!order} onClick={() => setCancelOpen(true)} title="Cancel order">
             <XCircle className="h-5 w-5" />
           </Button>
-          <Button variant="outline" size="lg" disabled={!order || lines.length === 0 || printBusy} onClick={printCustomerBill} title="Print an unpaid bill for the customer">
+          <Button variant="outline" size="lg" className="whitespace-nowrap px-3 text-base" disabled={!order || lines.length === 0 || printBusy} onClick={printCustomerBill} title="Print an unpaid bill for the customer">
             <Printer className="h-5 w-5" /> {order?.billPrintedAt ? "Reprint bill" : "Print bill"}
           </Button>
-          <Button size="lg" disabled={!order || lines.length === 0} onClick={() => order && router.push(`/bill/?id=${order.id}`)}>
+          <Button size="lg" className="whitespace-nowrap px-3" disabled={!order || lines.length === 0} onClick={() => order && router.push(`/bill/?id=${order.id}`)}>
             <Receipt className="h-5 w-5" /> Payment
           </Button>
         </div>

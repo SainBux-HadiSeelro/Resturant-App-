@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Plus, Printer, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, CircleCheckBig, Plus, Printer, Trash2, Wallet } from "lucide-react";
 import { call, useOrder, useSettings } from "@/lib/hooks";
 import { payOrder, voidOrder } from "@/server/actions";
 import { computePayment, subtotalOf } from "@/lib/payment";
@@ -75,7 +75,7 @@ function PaidScreen({ order: initial }: { order: Order }) {
           </Button>
           {order.status === "paid" && can(profile, "voidBill") && (
             <Button variant="destructive" onClick={() => setVoidOpen(true)}>
-              Void bill
+              <Ban className="h-4 w-4" /> Void bill
             </Button>
           )}
         </div>
@@ -194,8 +194,10 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
         </Link>
         <Card>
           <CardHeader>
-            <CardTitle>{order.type === "takeaway" ? "Takeaway" : `Table ${order.tableName ?? order.table}`} · Payment</CardTitle>
-            <span className="text-lg font-semibold">{rs(subtotal)}</span>
+            <CardTitle>
+              <Wallet className="h-5 w-5 text-orange-500" /> {order.type === "takeaway" ? "Takeaway" : `Table ${order.tableName ?? order.table}`} · Payment
+            </CardTitle>
+            <span className="rounded-xl bg-orange-50 px-3 py-1 text-lg font-bold text-orange-700">{rs(subtotal)}</span>
           </CardHeader>
           <CardContent className="space-y-5">
             <div>
@@ -255,7 +257,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
               </div>
             </div>
 
-            <div className="space-y-1 rounded-lg bg-stone-50 p-3">
+            <div className="space-y-1 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200/70">
               <Line l="Subtotal" r={rs(subtotal)} />
               {calc.manual > 0 && <Line l="Discount" r={`- ${rs(calc.manual)}`} />}
               {calc.short > 0 && calc.sum > 0 && <Line l="Short paid (as discount)" r={`- ${rs(calc.short)}`} className="text-amber-700" />}
@@ -285,7 +287,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
                 <Printer className="h-5 w-5" /> Paid + Print receipt
               </Button>
               <Button size="lg" variant="outline" disabled={!canPay || (calc.sum === 0 && calc.due > 0)} onClick={() => attemptPay(false)} title="Mark paid without printing">
-                Paid only
+                <CheckCircle2 className="h-5 w-5" /> Paid only
               </Button>
             </div>
           </CardContent>
@@ -328,7 +330,10 @@ function JustPaidScreen({ paid, autoPrint }: { paid: Order; autoPrint: boolean }
   }, [left, router, backHref]);
   return (
     <div className="mx-auto max-w-md space-y-4 p-4 text-center">
-      <p className="text-2xl font-semibold text-emerald-700">Bill {paid.billNo} paid</p>
+      <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-lg shadow-emerald-500/40">
+        <CircleCheckBig className="h-9 w-9" />
+      </span>
+      <p className="text-2xl font-bold text-emerald-700">Bill {paid.billNo} paid</p>
       {paid.change > 0 && <p className="text-3xl font-bold">Change: {rs(paid.change)}</p>}
       <p className="text-sm text-stone-600">
         {paid.type === "takeaway" ? "Order closed." : `Table ${paid.tableName ?? ""} is now free.`}

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, BadgePercent, KeyRound, LayoutGrid, Plus, Printer, Settings as SettingsIcon, Store, Trash2 } from "lucide-react";
+import { PageTitle } from "@/components/PageHeader";
 import { saveSettings, setOwnerPin } from "@/server/actions";
 import { call, useOpenOrders, useSettings } from "@/lib/hooks";
 import { RequirePerm } from "@/components/AppShell";
@@ -70,7 +71,7 @@ function SettingsForm() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <PageTitle icon={SettingsIcon} title="Settings" />
 
       <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
         <AlertTriangle className="h-5 w-5 shrink-0" />
@@ -81,7 +82,7 @@ function SettingsForm() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Restaurant and bill</CardTitle>
+          <CardTitle><Store className="h-5 w-5 text-orange-500" /> Restaurant and bill</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -112,7 +113,7 @@ function SettingsForm() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Tables ({s.tables.length})</CardTitle>
+          <CardTitle><LayoutGrid className="h-5 w-5 text-orange-500" /> Tables ({s.tables.length})</CardTitle>
           <Button size="sm" variant="secondary" onClick={addTable}>
             <Plus className="h-4 w-4" /> Add table
           </Button>
@@ -134,7 +135,7 @@ function SettingsForm() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Discount limit</CardTitle>
+          <CardTitle><BadgePercent className="h-5 w-5 text-orange-500" /> Discount limit</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-stone-500">If discount plus short payment is above this limit, the owner&apos;s PIN is required.</p>
@@ -151,7 +152,7 @@ function SettingsForm() {
       {profile?.role === "owner" && (
         <Card>
           <CardHeader>
-            <CardTitle>Owner PIN</CardTitle>
+            <CardTitle><KeyRound className="h-5 w-5 text-orange-500" /> Owner PIN</CardTitle>
           </CardHeader>
           <CardContent>
             <form
@@ -179,7 +180,7 @@ function SettingsForm() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Printer setup (one time)</CardTitle>
+          <CardTitle><Printer className="h-5 w-5 text-orange-500" /> Printer setup (one time)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-stone-700">
           <ol className="list-decimal space-y-1 pl-5">

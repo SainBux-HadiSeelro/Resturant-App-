@@ -1,8 +1,10 @@
 "use client";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, Clock, CreditCard, Flame, ReceiptText, ShoppingBag, TrendingUp, Utensils } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
+import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EMPTY_SUMMARY, mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
 import { useMenu, useOpenOrders, useToday } from "@/lib/hooks";
@@ -50,27 +52,26 @@ function Dashboard() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
-      <div className="flex items-baseline gap-2">
-        <h1 className="text-xl font-semibold">Today&apos;s sales</h1>
-        <span className="text-sm text-stone-500">{parseDayKey(today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
-      </div>
+      <PageHeader icon={BarChart3} title="Today's sales" sub={parseDayKey(today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} bills`} className="border-orange-300 bg-orange-50" />
-        <Stat label="Cash (in drawer)" value={rs(s.cash)} />
-        <Stat label="Card / online" value={rs(online)} sub={`Card ${num(s.card)} · JazzCash ${num(s.jazzcash)} · Easypaisa ${num(s.easypaisa)}`} />
-        <Stat label="Discount" value={rs(s.discount)} sub={s.voidCount ? `${s.voidCount} void bill (${rs(s.voidTotal)})` : undefined} />
-        <Stat label="Dine-in" value={rs(s.dineIn)} />
-        <Stat label="Takeaway" value={rs(s.takeaway)} />
-        <Stat label="Open orders" value={String(orders.length)} sub={`${rs(openValue)} not yet paid`} />
-        <Stat label="Average bill" value={rs(s.billCount ? s.totalSales / s.billCount : 0)} />
+        <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} bills`} icon={TrendingUp} highlight />
+        <Stat label="Cash (in drawer)" value={rs(s.cash)} icon={Banknote} tone="emerald" />
+        <Stat label="Card / online" value={rs(online)} icon={CreditCard} tone="sky" sub={`Card ${num(s.card)} · JazzCash ${num(s.jazzcash)} · Easypaisa ${num(s.easypaisa)}`} />
+        <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(s.discount)} sub={s.voidCount ? `${s.voidCount} void bill (${rs(s.voidTotal)})` : undefined} />
+        <Stat label="Dine-in" value={rs(s.dineIn)} icon={Utensils} tone="amber" />
+        <Stat label="Takeaway" value={rs(s.takeaway)} icon={ShoppingBag} tone="violet" />
+        <Stat label="Open orders" icon={Clock} tone="orange" value={String(orders.length)} sub={`${rs(openValue)} not yet paid`} />
+        <Stat label="Average bill" icon={ReceiptText} value={rs(s.billCount ? s.totalSales / s.billCount : 0)} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Daily sales (Rs), last {days} days</CardTitle>
-            <div className="flex overflow-hidden rounded-lg text-sm ring-1 ring-stone-200">
+            <CardTitle>
+              <CalendarDays className="h-5 w-5 text-orange-500" /> Daily sales (Rs), last {days} days
+            </CardTitle>
+            <div className="flex overflow-hidden rounded-xl text-sm ring-1 ring-stone-200">
               {([7, 30, 180] as const).map((d) => (
                 <button key={d} onClick={() => setDays(d)} className={cn("px-3 py-1", days === d ? "bg-stone-900 text-white" : "bg-white hover:bg-stone-50")}>
                   {d === 180 ? "6 months" : `${d} days`}
@@ -96,7 +97,9 @@ function Dashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Top items today</CardTitle>
+            <CardTitle>
+              <Flame className="h-5 w-5 text-orange-500" /> Top items today
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {top.length === 0 && <p className="text-sm text-stone-500">No bills yet.</p>}
@@ -107,7 +110,7 @@ function Dashboard() {
                   <span className="tabular-nums text-stone-700">{q}</span>
                 </div>
                 <div className="mt-0.5 h-2 rounded-full bg-stone-100">
-                  <div className="h-2 rounded-full bg-orange-500" style={{ width: `${(q / maxQ) * 100}%` }} />
+                  <div className="h-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500" style={{ width: `${(q / maxQ) * 100}%` }} />
                 </div>
               </div>
             ))}

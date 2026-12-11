@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
+import { BarChart3, ChefHat, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { can } from "@/lib/perms";
@@ -45,20 +45,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   if (state.status === "loading" || state.status === "signedOut") {
-    return <div className="flex min-h-screen items-center justify-center text-stone-500">Loading…</div>;
+    return <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-stone-500">
+        <ChefHat className="h-10 w-10 animate-pulse text-orange-500" />
+        Loading…
+      </div>;
   }
   const profile = state.profile;
   const items = NAV.filter((n) => n.show(profile));
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-40 border-b border-stone-200 bg-white/95 backdrop-blur print:hidden">
-        <div className="flex h-14 items-center gap-3 px-3">
+      <header className="sticky top-0 z-40 border-b border-stone-200/70 bg-white/80 shadow-sm shadow-stone-200/50 backdrop-blur-md print:hidden">
+        <div className="flex h-16 items-center gap-3 px-3">
           <button className="rounded p-2 hover:bg-stone-100 lg:hidden" aria-label="Menu" onClick={() => setOpen((o) => !o)}>
             {open ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
           </button>
-          <Link href={items[0]?.href ?? "/"} className="truncate font-semibold text-orange-700">
-            {settings.name || "Restaurant POS"}
+          <Link href={items[0]?.href ?? "/"} className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+              <ChefHat className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate font-bold tracking-tight text-stone-900">{settings.name || "Restaurant POS"}</span>
+              <span className="block text-[11px] font-medium uppercase tracking-wider text-orange-600">Point of sale</span>
+            </span>
           </Link>
           <nav className="ml-4 hidden items-center gap-1 lg:flex">
             {items.map((n) => (
@@ -67,9 +76,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <SyncBadge />
-            <span className="hidden text-sm text-stone-600 md:inline">{profile.name}</span>
+            <span className="hidden items-center gap-2 rounded-full border border-stone-200 bg-white py-1 pl-1 pr-3 text-sm text-stone-700 md:flex">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-stone-900 text-xs font-bold text-white">
+                {profile.name.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+              <span className="leading-tight">
+                {profile.name}
+                <span className="block text-[10px] uppercase tracking-wide text-stone-400">{profile.role}</span>
+              </span>
+            </span>
             <button
-              className="rounded p-2 text-stone-600 hover:bg-stone-100"
+              className="rounded-xl p-2 text-stone-600 transition-colors hover:bg-red-50 hover:text-red-600"
               title="Logout"
               aria-label="Logout"
               onClick={() => {
@@ -90,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
       <main className="flex-1">{children}</main>
       {toast && (
-        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-red-700 px-4 py-2 text-white shadow-lg print:hidden">{toast}</div>
+        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-red-600 px-4 py-2.5 text-white shadow-xl shadow-red-600/30 print:hidden">{toast}</div>
       )}
     </div>
   );
@@ -102,8 +119,8 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
     <Link
       href={item.href}
       className={cn(
-        "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
-        active ? "bg-orange-100 text-orange-800" : "text-stone-700 hover:bg-stone-100",
+        "flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-all",
+        active ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "text-stone-600 hover:bg-orange-50 hover:text-orange-700",
       )}
     >
       <Icon className="h-4 w-4" />
@@ -117,6 +134,12 @@ export function RequirePerm({ perm, ownerOnly, children }: { perm?: Permission; 
   const state = useAuth();
   if (state.status !== "ready") return null;
   const ok = ownerOnly ? state.profile.role === "owner" : perm ? can(state.profile, perm) : true;
-  if (!ok) return <div className="p-8 text-center text-stone-500">You don&apos;t have access to this screen. Ask the owner.</div>;
+  if (!ok)
+    return (
+      <div className="mx-auto mt-16 max-w-sm rounded-2xl border border-stone-200 bg-white p-8 text-center text-stone-500 shadow-sm">
+        <Settings className="mx-auto mb-3 h-8 w-8 text-stone-300" />
+        You don&apos;t have access to this screen. Ask the owner.
+      </div>
+    );
   return <>{children}</>;
 }

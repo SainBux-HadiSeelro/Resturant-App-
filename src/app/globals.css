@@ -12,9 +12,13 @@
 
 html,
 body {
-  background: var(--background);
+  background:
+    radial-gradient(1200px 500px at 100% -10%, #ffedd5 0%, transparent 60%),
+    radial-gradient(900px 400px at -10% 110%, #fef3c7 0%, transparent 55%),
+    var(--background);
+  background-attachment: fixed;
   color: var(--foreground);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -36,6 +40,9 @@ body {
   }
   body * {
     visibility: hidden;
+    transition: none !important;
+    animation: none !important;
+    box-shadow: none !important;
   }
   #receipt,
   #receipt * {

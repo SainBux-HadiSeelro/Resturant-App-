@@ -1,4 +1,5 @@
 "use client";
+import { ChefHat } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { needsSetup, setupOwner } from "@/server/actions";
@@ -46,9 +47,14 @@ export default function SetupPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-md">
+      <Card className="w-full max-w-md shadow-xl shadow-orange-900/10">
         <CardContent className="p-6">
-          <h1 className="mb-1 text-2xl font-semibold text-orange-700">First-time setup</h1>
+          <div className="mb-4 flex items-center gap-3">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/40">
+              <ChefHat className="h-7 w-7" />
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight text-stone-900">First-time setup</h1>
+          </div>
           {status === "checking" && <p className="text-stone-500">Checking…</p>}
           {status === "error" && <p className="text-red-600">Cannot reach the database. Is PostgreSQL running and is DATABASE_URL in .env correct?</p>}
           {status === "done" && (

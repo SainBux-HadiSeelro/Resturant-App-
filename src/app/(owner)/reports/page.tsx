@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { FileDown } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, ClipboardList, CreditCard, FileDown, Flame, ReceiptText, TrendingUp } from "lucide-react";
+import { PageTitle } from "@/components/PageHeader";
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,7 @@ function Reports() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Reports</h1>
+      <PageTitle icon={ClipboardList} title="Reports" sub="Sales by day, items and bills" />
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3">
           <div>
@@ -94,8 +95,8 @@ function Reports() {
 
       <div className="flex gap-1 border-b border-stone-200">
         {(["summary", "bills"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cn("-mb-px border-b-2 px-4 py-2 text-sm font-medium", tab === t ? "border-orange-600 text-orange-700" : "border-transparent text-stone-500")}>
-            {t === "summary" ? "Summary" : "Bills"}
+          <button key={t} onClick={() => setTab(t)} className={cn("-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium", tab === t ? "border-orange-600 text-orange-700" : "border-transparent text-stone-500")}>
+            {t === "summary" ? <><BarChart3 className="h-4 w-4" /> Summary</> : <><ReceiptText className="h-4 w-4" /> Bills</>}
           </button>
         ))}
       </div>
@@ -103,15 +104,15 @@ function Reports() {
       {tab === "summary" ? (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Total sales" value={rs(total.totalSales)} sub={`${total.billCount} bills`} className="border-orange-300 bg-orange-50" />
-            <Stat label="Cash" value={rs(total.cash)} />
-            <Stat label="Card / online" value={rs(total.card + total.jazzcash + total.easypaisa)} sub={`Card ${num(total.card)} · JC ${num(total.jazzcash)} · EP ${num(total.easypaisa)}`} />
-            <Stat label="Discount" value={rs(total.discount)} sub={total.voidCount ? `${total.voidCount} void (${rs(total.voidTotal)})` : undefined} />
+            <Stat label="Total sales" value={rs(total.totalSales)} sub={`${total.billCount} bills`} icon={TrendingUp} highlight />
+            <Stat label="Cash" value={rs(total.cash)} icon={Banknote} tone="emerald" />
+            <Stat icon={CreditCard} tone="sky" label="Card / online" value={rs(total.card + total.jazzcash + total.easypaisa)} sub={`Card ${num(total.card)} · JC ${num(total.jazzcash)} · EP ${num(total.easypaisa)}`} />
+            <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(total.discount)} sub={total.voidCount ? `${total.voidCount} void (${rs(total.voidTotal)})` : undefined} />
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="overflow-x-auto lg:col-span-2">
               <CardHeader>
-                <CardTitle>Daily breakdown</CardTitle>
+                <CardTitle><CalendarDays className="h-5 w-5 text-orange-500" /> Daily breakdown</CardTitle>
               </CardHeader>
               <table className="w-full text-sm tabular-nums">
                 <thead className="bg-stone-50 text-left text-stone-500">
@@ -142,7 +143,7 @@ function Reports() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle>Items sold</CardTitle>
+                <CardTitle><Flame className="h-5 w-5 text-orange-500" /> Items sold</CardTitle>
               </CardHeader>
               <div className="max-h-[28rem] divide-y divide-stone-100 overflow-y-auto text-sm">
                 {Object.entries(total.items)
@@ -196,7 +197,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Bills</CardTitle>
+        <CardTitle><ReceiptText className="h-5 w-5 text-orange-500" /> Bills</CardTitle>
         <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value as "paid" | "void" | "all")}>
           <option value="paid">Paid</option>
           <option value="void">Void</option>

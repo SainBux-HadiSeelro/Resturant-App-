@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
-import { Pencil, Plus, Trash2, Upload, Download, FileDown } from "lucide-react";
+import { Download, FileDown, Pencil, Plus, Tags, Trash2, Upload, UtensilsCrossed } from "lucide-react";
+import { PageTitle } from "@/components/PageHeader";
 import { saveMenu as saveMenuAction } from "@/server/actions";
 import { call, useMenu, useSettings } from "@/lib/hooks";
 import { exportMenuPdf } from "@/lib/pdf";
@@ -154,7 +155,7 @@ function MenuEditor() {
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-xl font-semibold">Menu and prices</h1>
+        <PageTitle icon={UtensilsCrossed} title="Menu and prices" sub={`${menu.items.length} items · ${menu.categories.length} categories`} />
         <Button variant="outline" onClick={() => setImportOpen(true)}>
           <Upload className="h-4 w-4" /> Import from Excel/CSV
         </Button>
@@ -180,7 +181,7 @@ function MenuEditor() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Categories</CardTitle>
+          <CardTitle><Tags className="h-5 w-5 text-orange-500" /> Categories</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
