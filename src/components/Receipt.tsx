@@ -79,6 +79,12 @@ export function Receipt({
       ))}
       {order.payments.length > 0 && <Row l="Received" r={num(order.received)} />}
       {cashPaid > 0 && <Row l="Change" r={num(order.change)} />}
+      {order.dueAmount > 0 && (
+        <>
+          <Row l="Due (Udhar)" r={`Rs ${num(order.dueAmount)}`} b />
+          {order.dueCustomerName && <div style={{ wordBreak: "break-word" }}>Customer: {order.dueCustomerName}</div>}
+        </>
+      )}
       {hr}
       <div style={{ textAlign: "center", marginTop: 4 }}>{settings.footer}</div>
       <div style={{ height: 8 }} />

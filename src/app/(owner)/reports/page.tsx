@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, ClipboardList, FileDown, Flame, ReceiptText, Smartphone, TrendingUp } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, ClipboardList, FileDown, Flame, HandCoins, NotebookPen, ReceiptText, Smartphone, TrendingUp } from "lucide-react";
 import { PageTitle } from "@/components/PageHeader";
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
@@ -108,6 +108,8 @@ function Reports() {
             <Stat label="Cash" value={rs(total.cash)} icon={Banknote} tone="emerald" sub={`${total.cashBills} ${total.cashBills === 1 ? "bill" : "bills"}`} />
             <Stat icon={Smartphone} tone="sky" label="Online" value={rs(total.online)} sub={`${total.onlineBills} ${total.onlineBills === 1 ? "bill" : "bills"}`} />
             <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(total.discount)} sub={total.voidCount ? `${total.voidCount} void (${rs(total.voidTotal)})` : undefined} />
+            <Stat label="Due given" icon={NotebookPen} tone="amber" value={rs(total.dueGiven)} sub={`${total.dueBills} ${total.dueBills === 1 ? "bill" : "bills"} · included in sales`} />
+            <Stat label="Due received" icon={HandCoins} tone="emerald" value={rs(total.dueReceivedCash + total.dueReceivedOnline)} sub={`Cash ${rs(total.dueReceivedCash)} · Online ${rs(total.dueReceivedOnline)}`} />
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="overflow-x-auto lg:col-span-2">
@@ -117,14 +119,14 @@ function Reports() {
               <table className="w-full text-sm tabular-nums">
                 <thead className="bg-stone-50 text-left text-stone-500">
                   <tr>
-                    {["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Online", "Discount"].map((h) => (
+                    {["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Online", "Due given", "Due received", "Discount"].map((h) => (
                       <th key={h} className="px-3 py-2 font-medium">{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {days.length === 0 && (
-                    <tr><td colSpan={8} className="px-3 py-4 text-stone-500">No sales in this period.</td></tr>
+                    <tr><td colSpan={10} className="px-3 py-4 text-stone-500">No sales in this period.</td></tr>
                   )}
                   {days.map((s) => (
                     <tr key={s.date}>
@@ -135,6 +137,8 @@ function Reports() {
                       <td className="px-3 py-2">{num(s.takeaway)}</td>
                       <td className="px-3 py-2">{num(s.cash)}</td>
                       <td className="px-3 py-2">{num(s.online)}</td>
+                      <td className="px-3 py-2">{num(s.dueGiven)}</td>
+                      <td className="px-3 py-2">{num(s.dueReceivedCash + s.dueReceivedOnline)}</td>
                       <td className="px-3 py-2">{num(s.discount)}</td>
                     </tr>
                   ))}
@@ -225,7 +229,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
                 </td>
                 <td className="px-3 py-2">{b.discount ? num(b.discount) : ""}</td>
                 <td className="px-3 py-2 font-medium">{num(b.total)}</td>
-                <td className="px-3 py-2">{b.payments.map((p) => p.method).join(" + ")}</td>
+                <td className="px-3 py-2">{[...b.payments.map((p) => p.method), ...(b.dueAmount ? [`due ${num(b.dueAmount)} (${b.dueCustomerName})`] : [])].join(" + ")}</td>
                 <td className="px-3 py-2">
                   {b.status === "void" ? (
                     <Badge className="bg-red-100 text-red-800" title={b.voidReason ?? ""}>Void</Badge>

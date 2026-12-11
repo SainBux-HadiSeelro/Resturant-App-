@@ -22,15 +22,15 @@ export async function exportSummaryPdf(opts: { restaurant: string; from: string;
   const t = opts.total;
   autoTable(d, {
     startY: 25,
-    head: [["Total sales", "Bills", "Cash", "Cash bills", "Online", "Online bills", "Discount", "Void"]],
-    body: [[num(t.totalSales), String(t.billCount), num(t.cash), String(t.cashBills), num(t.online), String(t.onlineBills), num(t.discount), `${t.voidCount} (${num(t.voidTotal)})`]],
-    styles: { fontSize: 9 },
+    head: [["Total sales", "Bills", "Cash", "Cash bills", "Online", "Online bills", "Due given", "Due received", "Discount", "Void"]],
+    body: [[num(t.totalSales), String(t.billCount), num(t.cash), String(t.cashBills), num(t.online), String(t.onlineBills), num(t.dueGiven), num(t.dueReceivedCash + t.dueReceivedOnline), num(t.discount), `${t.voidCount} (${num(t.voidTotal)})`]],
+    styles: { fontSize: 8 },
     headStyles: { fillColor: [234, 88, 12] },
   });
   autoTable(d, {
     startY: lastY(d) + 6,
-    head: [["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Online", "Discount"]],
-    body: opts.days.map((s) => [s.date, String(s.billCount), num(s.totalSales), num(s.dineIn), num(s.takeaway), num(s.cash), num(s.online), num(s.discount)]),
+    head: [["Date", "Bills", "Sale", "Dine-in", "Takeaway", "Cash", "Online", "Due given", "Due received", "Discount"]],
+    body: opts.days.map((s) => [s.date, String(s.billCount), num(s.totalSales), num(s.dineIn), num(s.takeaway), num(s.cash), num(s.online), num(s.dueGiven), num(s.dueReceivedCash + s.dueReceivedOnline), num(s.discount)]),
     styles: { fontSize: 8 },
     headStyles: { fillColor: [68, 64, 60] },
   });
@@ -63,7 +63,7 @@ export async function exportBillsPdf(opts: { restaurant: string; from: string; t
       num(b.subtotal),
       num(b.discount),
       num(b.total),
-      b.payments.map((p) => `${p.method} ${num(p.amount)}`).join(" + "),
+      [...b.payments.map((p) => `${p.method} ${num(p.amount)}`), ...(b.dueAmount ? [`due ${num(b.dueAmount)} (${b.dueCustomerName})`] : [])].join(" + "),
       b.status === "void" ? `VOID: ${b.voidReason ?? ""}` : b.status,
     ]),
     styles: { fontSize: 7, cellPadding: 1.2 },

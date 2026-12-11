@@ -6,6 +6,7 @@ export const PERMISSIONS = {
   reports: "Reports and PDF export",
   bills: "Bills screen (see every bill, print duplicate copy)",
   expenses: "Expenses (add daily expenses)",
+  dues: "Dues / udhar (give credit on a bill, receive payments)",
   menu: "Edit menu and prices",
   settings: "Edit settings (name, tables, discount limit)",
   voidBill: "Void printed bills",
@@ -112,6 +113,10 @@ export interface Order {
   payments: Payment[];
   received: number;
   change: number;
+  /** Udhar: total me se jo raqam customer ke naam baqi rahi */
+  dueAmount: number;
+  dueCustomerId: number | null;
+  dueCustomerName: string | null;
   /** ISO waqt */
   createdAt: string;
   closedAt: string | null;
@@ -140,6 +145,12 @@ export interface DailySummary {
   onlineBills: number;
   voidCount: number;
   voidTotal: number;
+  /** Is din diya gaya udhar (sale me shamil hai, cash/online me nahi) */
+  dueGiven: number;
+  dueBills: number;
+  /** Is din purane udhar ki wasooli (sale me shamil nahi) */
+  dueReceivedCash: number;
+  dueReceivedOnline: number;
   /** Bechi gayi cheezon ki lagat */
   itemsCost: number;
   expenses: number;

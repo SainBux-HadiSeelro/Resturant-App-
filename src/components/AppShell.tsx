@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, ChefHat, Files, HandCoins, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
+import { BarChart3, ChefHat, NotebookPen, Files, HandCoins, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { can } from "@/lib/perms";
@@ -17,6 +17,7 @@ const NAV: NavItem[] = [
   { href: "/takeaway/", label: "Takeaway", icon: ShoppingBag, show: () => true },
   { href: "/bills/", label: "Bills", icon: Files, show: (u) => can(u, "bills") },
   { href: "/expenses/", label: "Expenses", icon: HandCoins, show: (u) => can(u, "expenses") },
+  { href: "/dues/", label: "Dues", icon: NotebookPen, show: (u) => can(u, "dues") },
   { href: "/reports/", label: "Reports", icon: ClipboardList, show: (u) => can(u, "reports") },
   { href: "/menu/", label: "Menu", icon: UtensilsCrossed, show: (u) => can(u, "menu") },
   { href: "/settings/", label: "Settings", icon: Settings, show: (u) => can(u, "settings") },

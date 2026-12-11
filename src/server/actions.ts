@@ -23,6 +23,7 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
     console.error("[action]", msg);
     if (msg.includes("orders_one_open_per_table")) return { ok: false, error: "This table already has an open order." };
     if (msg.includes("users_username_key")) return { ok: false, error: "This username is already taken." };
+    if (msg.includes("customers_phone_key")) return { ok: false, error: "This phone number already belongs to another customer." };
     if (msg.includes("ECONNREFUSED")) return { ok: false, error: "Cannot reach the database (is PostgreSQL running?)." };
     return { ok: false, error: msg };
   }
@@ -276,7 +277,7 @@ export async function cancelOrder(id: string): Promise<Result<true>> {
  * Bill paid: server khud hisaab dobara lagata hai, discount ki had aur PIN check karta hai,
  * aur bill number (YYMMDD-001, roz 1 se) usi transaction me banata hai, is liye kabhi takrata nahi.
  */
-export async function payOrder(id: string, input: PayInput & { pin?: string }): Promise<Result<Order>> {
+export async function payOrder(id: string, input: PayInput & { pin?: string; customer?: DueCustomerInput }): Promise<Result<Order>> {
   return run(async () => {
     const u = await requireUser();
     const settings = await loadSettings();
@@ -289,11 +290,13 @@ export async function payOrder(id: string, input: PayInput & { pin?: string }): 
       const subtotal = subtotalOf(order.items);
       const calc = computePayment(subtotal, input, settings);
       if (calc.error) throw new UserError(calc.error);
+      if (calc.credit > 0 && !can(u, "dues")) throw new UserError("You don't have permission to give Due (udhar).");
       if (calc.finalDiscount > 0 && calc.overLimit && !can(u, "discountNoLimit")) {
         const ok = await pinOk(input.pin);
         if (ok === "unset") throw new UserError("The owner has not set a PIN yet (Settings).");
         if (!ok) throw new UserError("Wrong PIN.");
       }
+      const customerId = calc.credit > 0 ? await dueCustomer(c, input.customer) : null;
       // Same number as the unpaid bill the customer already has, if one was printed
       const billNo = order.billNo ?? (await nextBillNo(c));
       // Is waqt ki lagat bill par save (baad me cost badle to purana profit na badle)
@@ -303,9 +306,10 @@ export async function payOrder(id: string, input: PayInput & { pin?: string }): 
       const itemsCost = order.items.every((l) => (costOf.get(l.itemId) ?? 0) > 0) ? order.items.reduce((a, l) => a + costOf.get(l.itemId)! * l.qty, 0) : null;
       const up = await c.query(
         `UPDATE orders SET status = 'paid', bill_no = $2, subtotal = $3, discount = $4, short_paid = $5, total = $6,
-           payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10, items_cost = $11
+           payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10, items_cost = $11,
+           due_amount = $12, due_customer_id = $13
          WHERE id = $1 RETURNING ${ORDER_COLS}`,
-        [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid), itemsCost],
+        [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid), itemsCost, calc.credit, customerId],
       );
       return toOrder(up.rows[0]);
     });
@@ -351,7 +355,7 @@ export async function voidOrder(id: string, reason: string): Promise<Result<Orde
 
 /* ---------------- Reports ---------------- */
 
-type SumRow = { day: string; bills: string; sales: string; dine: string; take: string; disc: string; voids: string; void_total: string };
+type SumRow = { day: string; bills: string; sales: string; dine: string; take: string; disc: string; due: string; due_bills: string; voids: string; void_total: string };
 
 /** Daily breakdown seedha orders table se (PostgreSQL ke liye yeh tez hai). */
 async function summaries(from: string, to: string): Promise<DailySummary[]> {
@@ -362,6 +366,8 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
             coalesce(sum(total) FILTER (WHERE status = 'paid' AND type = 'dine_in'), 0) AS dine,
             coalesce(sum(total) FILTER (WHERE status = 'paid' AND type = 'takeaway'), 0) AS take,
             coalesce(sum(discount) FILTER (WHERE status = 'paid'), 0) AS disc,
+            coalesce(sum(due_amount) FILTER (WHERE status = 'paid'), 0) AS due,
+            count(*) FILTER (WHERE status = 'paid' AND due_amount > 0) AS due_bills,
             count(*) FILTER (WHERE status = 'void') AS voids,
             coalesce(sum(total) FILTER (WHERE status = 'void'), 0) AS void_total
        FROM orders
@@ -409,9 +415,17 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
     `SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(amount) AS amount FROM expenses WHERE day >= $1::date AND day <= $2::date GROUP BY 1`,
     [from, to],
   );
-  // Jis din sirf kharcha hua (sale nahi), woh din bhi aaye
-  for (const e of exp)
-    if (!base.some((b) => b.day === e.day)) base.push({ day: e.day, bills: "0", sales: "0", dine: "0", take: "0", disc: "0", voids: "0", void_total: "0" });
+  // Purane udhar ki wasooli, jis din paise mile
+  const dueRec = await q<{ day: string; cash: string; online: string }>(
+    `SELECT to_char(created_at, 'YYYY-MM-DD') AS day,
+            coalesce(sum(amount) FILTER (WHERE method = 'cash'), 0) AS cash,
+            coalesce(sum(amount) FILTER (WHERE method = 'online'), 0) AS online
+       FROM due_payments WHERE created_at >= $1::date AND created_at < $2::date + 1 GROUP BY 1`,
+    [from, to],
+  );
+  // Jis din sirf kharcha ya udhar ki wasooli hui (sale nahi), woh din bhi aaye
+  for (const e of [...exp, ...dueRec])
+    if (!base.some((b) => b.day === e.day)) base.push({ day: e.day, bills: "0", sales: "0", dine: "0", take: "0", disc: "0", due: "0", due_bills: "0", voids: "0", void_total: "0" });
   base.sort((a, b) => a.day.localeCompare(b.day));
   return base.map((b) => {
     const s: DailySummary = {
@@ -430,6 +444,10 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
       onlineBills: Number(methodBills.find((m) => m.day === b.day)?.online_bills ?? 0),
       voidCount: Number(b.voids),
       voidTotal: Number(b.void_total),
+      dueGiven: Number(b.due),
+      dueBills: Number(b.due_bills),
+      dueReceivedCash: Number(dueRec.find((d) => d.day === b.day)?.cash ?? 0),
+      dueReceivedOnline: Number(dueRec.find((d) => d.day === b.day)?.online ?? 0),
       itemsCost: Number(costs.find((c) => c.day === b.day)?.cost ?? 0),
       expenses: Number(exp.find((e) => e.day === b.day)?.amount ?? 0),
       items: {},
@@ -459,26 +477,27 @@ export async function getSummaryRange(from: string, to: string): Promise<Result<
   });
 }
 
-export type HourRow = { hour: number; bills: number; sales: number; cash: number; online: number };
+export type HourRow = { hour: number; bills: number; sales: number; cash: number; online: number; due: number };
 
-/** Ek din ki sale ghante ke hisaab se (Cash / Online alag) */
+/** Ek din ki sale ghante ke hisaab se (Cash / Online / Udhar alag) */
 export async function getHourly(day: string): Promise<Result<HourRow[]>> {
   return run(async () => {
     const u = await requireUser();
     if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("You don't have permission for this");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError("Invalid date.");
-    const rows = await q<{ hour: number; bills: string; sales: string; cash: string; online: string }>(
+    const rows = await q<{ hour: number; bills: string; sales: string; cash: string; online: string; due: string }>(
       `SELECT extract(hour FROM closed_at)::int AS hour,
               count(*) AS bills,
               coalesce(sum(total), 0) AS sales,
               coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' = 'cash') - change), 0) AS cash,
-              coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')), 0) AS online
+              coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')), 0) AS online,
+              coalesce(sum(due_amount), 0) AS due
          FROM orders
         WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $1::date + 1
         GROUP BY 1 ORDER BY 1`,
       [day],
     );
-    return rows.map((r) => ({ hour: Number(r.hour), bills: Number(r.bills), sales: Number(r.sales), cash: Number(r.cash), online: Number(r.online) }));
+    return rows.map((r) => ({ hour: Number(r.hour), bills: Number(r.bills), sales: Number(r.sales), cash: Number(r.cash), online: Number(r.online), due: Number(r.due) }));
   });
 }
 
@@ -601,6 +620,141 @@ export async function deleteExpense(id: string): Promise<Result<true>> {
     if (!r[0]) throw new UserError("Expense not found.");
     if (u.role !== "owner" && (r[0].created_by !== Number(u.uid) || !r[0].today)) throw new UserError("Only the owner can remove this expense.");
     await q("DELETE FROM expenses WHERE id = $1", [id]);
+    return true as const;
+  });
+}
+
+/* ---------------- Dues (udhar) ---------------- */
+
+export type DueCustomerInput = { id?: number | null; name: string; phone: string };
+export type DueCustomer = { id: number; name: string; phone: string | null; taken: number; received: number; balance: number; lastAt: string | null };
+export type DueBill = { id: string; billNo: string | null; closedAt: string; total: number; due: number };
+export type DuePayment = { id: string; amount: number; method: "cash" | "online"; note: string; createdBy: string; createdAt: string };
+
+/** Har customer ka hisaab: udhar (void bills ke baghair), wasooli, baqi */
+const DUE_SQL = `SELECT c.id, c.name, c.phone, coalesce(o.taken, 0) AS taken, coalesce(p.received, 0) AS received, greatest(o.last, p.last) AS last_at
+  FROM customers c
+  LEFT JOIN (SELECT due_customer_id, sum(due_amount) AS taken, max(closed_at) AS last FROM orders WHERE status = 'paid' AND due_amount > 0 GROUP BY 1) o ON o.due_customer_id = c.id
+  LEFT JOIN (SELECT customer_id, sum(amount) AS received, max(created_at) AS last FROM due_payments GROUP BY 1) p ON p.customer_id = c.id`;
+
+type DueRow = { id: number; name: string; phone: string | null; taken: string; received: string; last_at: Date | null };
+function toDue(r: DueRow): DueCustomer {
+  const taken = Number(r.taken);
+  const received = Number(r.received);
+  return { id: Number(r.id), name: r.name, phone: r.phone, taken, received, balance: taken - received, lastAt: r.last_at ? new Date(r.last_at).toISOString() : null };
+}
+
+/** 0300-1234567, +92 300 1234567 aur 00923001234567 sab ek hi number */
+function cleanPhone(v: unknown): string {
+  return String(v ?? "").replace(/\D/g, "").replace(/^(0092|92)(?=\d{10}$)/, "0").slice(0, 15);
+}
+
+const likeText = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
+
+/** Udhar kis ke naam: list se chuna hua customer, ya naya. Ghalat bande ke khate me kabhi khud se nahi jata. */
+async function dueCustomer(c: import("pg").PoolClient, input: DueCustomerInput | undefined): Promise<number> {
+  if (input?.id) {
+    const r = await c.query("SELECT id FROM customers WHERE id = $1", [Number(input.id)]);
+    if (!r.rows[0]) throw new UserError("Customer not found.");
+    return Number(r.rows[0].id);
+  }
+  const name = String(input?.name ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+  if (!name) throw new UserError("Enter the customer's name for Due (udhar).");
+  const phone = cleanPhone(input?.phone);
+  if (phone) {
+    const r = await c.query("SELECT id, name FROM customers WHERE phone = $1", [phone]);
+    const x = r.rows[0];
+    if (x && x.name.toLowerCase() !== name.toLowerCase()) throw new UserError(`This phone number belongs to ${x.name}. Choose them from the list.`);
+    if (x) return Number(x.id);
+  } else {
+    const r = await c.query("SELECT 1 FROM customers WHERE lower(name) = lower($1)", [name]);
+    if (r.rowCount) throw new UserError(`A customer named ${name} already exists. Choose them from the list, or add a phone number if this is someone else.`);
+  }
+  const r = await c.query("INSERT INTO customers(name, phone) VALUES ($1, $2) RETURNING id", [name, phone || null]);
+  return Number(r.rows[0].id);
+}
+
+/** Payment screen par naam ya phone likhte hi purane customer */
+export async function searchCustomers(text: string): Promise<Result<DueCustomer[]>> {
+  return run(async () => {
+    await requireUser("dues");
+    const t = String(text ?? "").trim().slice(0, 60);
+    if (t.length < 2) return [];
+    const digits = cleanPhone(t);
+    const rows = await q<DueRow>(`${DUE_SQL} WHERE c.name ILIKE $1 OR ($2 <> '' AND c.phone LIKE '%' || $2 || '%') ORDER BY c.name LIMIT 6`, [likeText(t), digits]);
+    return rows.map(toDue);
+  });
+}
+
+export async function listDues(): Promise<Result<DueCustomer[]>> {
+  return run(async () => {
+    await requireUser("dues");
+    const rows = await q<DueRow>(`${DUE_SQL} WHERE o.taken IS NOT NULL OR p.received IS NOT NULL ORDER BY coalesce(o.taken, 0) - coalesce(p.received, 0) DESC, c.name`);
+    return rows.map(toDue);
+  });
+}
+
+/** Abhi tak ka kul baqi udhar (kisi ne zyada diya ho to woh doosron ke baqi me se kam nahi hota) */
+export async function getDueTotal(): Promise<Result<{ total: number; customers: number }>> {
+  return run(async () => {
+    const u = await requireUser();
+    if (!can(u, "dashboard") && !can(u, "dues")) throw new AuthError("You don't have permission for this");
+    const r = await q<{ total: string; n: string }>(`SELECT coalesce(sum(taken - received), 0) AS total, count(*) AS n FROM (${DUE_SQL}) d WHERE taken > received`);
+    return { total: Number(r[0].total), customers: Number(r[0].n) };
+  });
+}
+
+export async function getDueCustomer(id: number): Promise<Result<{ customer: DueCustomer; bills: DueBill[]; payments: DuePayment[] }>> {
+  return run(async () => {
+    await requireUser("dues");
+    const c = await q<DueRow>(`${DUE_SQL} WHERE c.id = $1`, [Number(id)]);
+    if (!c[0]) throw new UserError("Customer not found.");
+    const bills = await q<{ id: string; bill_no: string | null; closed_at: Date; total: number; due_amount: number }>(
+      "SELECT id, bill_no, closed_at, total, due_amount FROM orders WHERE due_customer_id = $1 AND status = 'paid' AND due_amount > 0 ORDER BY closed_at DESC LIMIT 500",
+      [Number(id)],
+    );
+    const pays = await q<{ id: string; amount: number; method: "cash" | "online"; note: string; by: string | null; created_at: Date }>(
+      `SELECT d.id::text, d.amount, d.method, d.note, u.name AS by, d.created_at FROM due_payments d LEFT JOIN users u ON u.id = d.created_by
+        WHERE d.customer_id = $1 ORDER BY d.created_at DESC LIMIT 500`,
+      [Number(id)],
+    );
+    return {
+      customer: toDue(c[0]),
+      bills: bills.map((b) => ({ id: b.id, billNo: b.bill_no, closedAt: new Date(b.closed_at).toISOString(), total: Number(b.total), due: Number(b.due_amount) })),
+      payments: pays.map((p) => ({ id: p.id, amount: Number(p.amount), method: p.method, note: p.note, createdBy: p.by ?? "", createdAt: new Date(p.created_at).toISOString() })),
+    };
+  });
+}
+
+export async function receiveDue(input: { customerId: number; amount: number; method: "cash" | "online"; note: string }): Promise<Result<true>> {
+  return run(async () => {
+    const u = await requireUser("dues");
+    const amount = Math.round(Number(input.amount) || 0);
+    if (amount <= 0) throw new UserError("Enter the amount received.");
+    return tx(async (c) => {
+      // Lock: do jagah se ek saath wasooli ho to baqi se zyada jama na ho
+      const lock = await c.query("SELECT id FROM customers WHERE id = $1 FOR UPDATE", [Number(input.customerId)]);
+      if (!lock.rows[0]) throw new UserError("Customer not found.");
+      const d = toDue((await c.query(`${DUE_SQL} WHERE c.id = $1`, [Number(input.customerId)])).rows[0]);
+      if (amount > d.balance) throw new UserError(`Only Rs ${Math.max(0, d.balance).toLocaleString("en-US")} is due from ${d.name}.`);
+      await c.query("INSERT INTO due_payments(customer_id, amount, method, note, created_by) VALUES ($1, $2, $3, $4, $5)", [
+        d.id,
+        amount,
+        input.method === "online" ? "online" : "cash",
+        String(input.note ?? "").trim().slice(0, 200),
+        Number(u.uid),
+      ]);
+      return true as const;
+    });
+  });
+}
+
+/** Ghalat likhi hui wasooli hatana: sirf maalik */
+export async function deleteDuePayment(id: string): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser("owner");
+    const r = await q("DELETE FROM due_payments WHERE id = $1 RETURNING id", [id]);
+    if (!r[0]) throw new UserError("Payment not found.");
     return true as const;
   });
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Ban, CheckCircle2, Clock, Copy, Eye, Files, Hourglass, Printer, ShoppingBag, Utensils } from "lucide-react";
+import { Ban, CheckCircle2, Clock, Copy, Eye, Files, Hourglass, NotebookPen, Printer, ShoppingBag, Utensils } from "lucide-react";
 import { RequirePerm } from "@/components/AppShell";
 import { PageTitle } from "@/components/PageHeader";
 import { Receipt } from "@/components/Receipt";
@@ -127,7 +127,12 @@ function Bills() {
                   </Tag>
                 ) : (
                   <Tag className="bg-emerald-100 text-emerald-800">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Paid
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {o.dueAmount > 0 && o.dueAmount === o.total ? "Closed" : "Paid"}
+                  </Tag>
+                )}
+                {o.status === "paid" && o.dueAmount > 0 && (
+                  <Tag className="bg-amber-100 text-amber-800">
+                    <NotebookPen className="h-3.5 w-3.5" /> Due {rs(o.dueAmount)}: {o.dueCustomerName}
                   </Tag>
                 )}
                 <span className="text-xs text-stone-500">{o.closedAt ? fmtDateTime(new Date(o.closedAt)) : ""}</span>

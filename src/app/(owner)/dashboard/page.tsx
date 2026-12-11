@@ -1,5 +1,5 @@
 "use client";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, HandCoins, History, type LucideIcon, PiggyBank, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingDown, TrendingUp, Utensils, Wallet } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, HandCoins, History, type LucideIcon, NotebookPen, PiggyBank, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingDown, TrendingUp, Utensils, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   Bar,
@@ -20,7 +20,7 @@ import {
   useSummaryRange,
 } from "@/lib/summaryHooks";
 import { useMenu, useOpenOrders, usePoll, useToday } from "@/lib/hooks";
-import { getHourly, type HourRow } from "@/server/actions";
+import { getDueTotal, getHourly, type HourRow } from "@/server/actions";
 import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
@@ -77,22 +77,26 @@ function plural(n: number, w: string) {
   return `${n} ${n === 1 ? w : w + "s"}`;
 }
 
-/** Cash aur Online ke "towers": kitni raqam aur kitne bills */
+/** Cash, Online aur Udhar ke "towers": kitni raqam aur kitne bills */
 function PaymentTowers({
   cash,
   online,
   cashBills,
   onlineBills,
+  due,
+  dueBills,
   label,
 }: {
   cash: number;
   online: number;
   cashBills: number;
   onlineBills: number;
+  due: number;
+  dueBills: number;
   label: string;
 }) {
-  const max = Math.max(cash, online, 1);
-  const total = cash + online;
+  const max = Math.max(cash, online, due, 1);
+  const total = cash + online + due;
   const towers = [
     {
       key: "cash",
@@ -112,23 +116,32 @@ function PaymentTowers({
       bar: "from-sky-400 to-sky-600",
       soft: "bg-sky-50 text-sky-700",
     },
+    {
+      key: "due",
+      name: "Due",
+      icon: NotebookPen,
+      amount: due,
+      bills: dueBills,
+      bar: "from-amber-400 to-amber-600",
+      soft: "bg-amber-50 text-amber-700",
+    },
   ];
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <Wallet className="text-orange-500" /> Cash vs Online:{" "}
+          <Wallet className="text-orange-500" /> Cash, Online, Due:{" "}
           {label.toLowerCase()}
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="flex h-64 items-end justify-around gap-6 border-b border-stone-200 px-4">
+        <div className="flex h-64 items-end justify-around gap-3 border-b border-stone-200 sm:px-4">
           {towers.map((t) => {
             const pct = total ? Math.round((t.amount / total) * 100) : 0;
             return (
               <div
                 key={t.key}
-                className="flex h-full w-28 flex-col items-center justify-end gap-2"
+                className="flex h-full w-28 min-w-0 flex-col items-center justify-end gap-2"
                 title={`${t.name}: ${rs(t.amount)}, ${plural(t.bills, "bill")}`}
               >
                 <div className="text-center">
@@ -152,7 +165,7 @@ function PaymentTowers({
             );
           })}
         </div>
-        <div className="mt-3 flex justify-around gap-6 px-4">
+        <div className="mt-3 flex justify-around gap-3 sm:px-4">
           {towers.map((t) => (
             <span
               key={t.key}
@@ -192,6 +205,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
     label: string;
     cash: number;
     online: number;
+    due: number;
     bills: number;
   }[];
   for (let h = start; h <= Math.max(last, start + 7) && h < 24; h++) {
@@ -200,6 +214,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
       label: hourLabel(h),
       cash: x?.cash ?? 0,
       online: x?.online ?? 0,
+      due: x?.due ?? 0,
       bills: x?.bills ?? 0,
     });
   }
@@ -219,6 +234,9 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-sm bg-sky-500" /> Online
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-sm bg-amber-500" /> Due
         </span>
         {best && (
           <span className="ml-auto flex items-center gap-1 rounded-full bg-orange-50 px-3 py-1 font-medium text-orange-700">
@@ -256,7 +274,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
               cursor={{ fill: "#f5f5f4" }}
               formatter={(v, name) => [
                 rs(Number(v)),
-                name === "cash" ? "Cash" : "Online",
+                name === "cash" ? "Cash" : name === "due" ? "Due" : "Online",
               ]}
               labelFormatter={(l, p) =>
                 `${l} · ${p?.[0]?.payload?.bills ?? 0} bills`
@@ -274,6 +292,14 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
               dataKey="online"
               stackId="a"
               fill="#0ea5e9"
+              stroke="#fff"
+              strokeWidth={1}
+              maxBarSize={36}
+            />
+            <Bar
+              dataKey="due"
+              stackId="a"
+              fill="#f59e0b"
               stroke="#fff"
               strokeWidth={1}
               radius={[4, 4, 0, 0]}
@@ -325,6 +351,9 @@ function Dashboard() {
   }, [range, days, today]);
 
   const online = s.online;
+  const dueTotal = usePoll(getDueTotal, "dueTotal", 10000).data;
+  const withDue = (bills: number, received: number) =>
+    received ? `${plural(bills, "bill")} · + ${rs(received)} due received` : plural(bills, "bill");
   // Restaurant me har item ki alag lagat nahi lagti: saman Expenses me likha jata hai
   const gross = s.totalSales;
   const net = gross - s.expenses;
@@ -409,18 +438,18 @@ function Dashboard() {
           highlight
         />
         <Stat
-          label="Cash (in drawer)"
+          label="Cash from bills"
           value={rs(s.cash)}
           icon={Banknote}
           tone="emerald"
-          sub={plural(s.cashBills, "bill")}
+          sub={withDue(s.cashBills, s.dueReceivedCash)}
         />
         <Stat
           label="Online"
           value={rs(online)}
           icon={Smartphone}
           tone="sky"
-          sub={plural(s.onlineBills, "bill")}
+          sub={withDue(s.onlineBills, s.dueReceivedOnline)}
         />
         <Stat
           label="Dine-in"
@@ -479,6 +508,27 @@ function Dashboard() {
               : undefined
           }
         />
+        <Stat
+          label="Due given"
+          icon={NotebookPen}
+          tone="amber"
+          value={rs(s.dueGiven)}
+          sub={`${plural(s.dueBills, "bill")} · included in sales`}
+        />
+        <Stat
+          label="Due received"
+          icon={HandCoins}
+          tone="emerald"
+          value={rs(s.dueReceivedCash + s.dueReceivedOnline)}
+          sub={`Cash ${rs(s.dueReceivedCash)} · Online ${rs(s.dueReceivedOnline)}`}
+        />
+        <Stat
+          label="Total due now"
+          icon={NotebookPen}
+          tone="orange"
+          value={rs(dueTotal?.total ?? 0)}
+          sub={`${plural(dueTotal?.customers ?? 0, "customer")} · all time`}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -487,6 +537,8 @@ function Dashboard() {
           online={online}
           cashBills={s.cashBills}
           onlineBills={s.onlineBills}
+          due={s.dueGiven}
+          dueBills={s.dueBills}
           label={PERIODS[period].label}
         />
         <Card>

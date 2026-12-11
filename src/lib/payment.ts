@@ -11,11 +11,13 @@ export interface PayInput {
   discountValue: number;
   payments: Payment[];
   acceptShort: boolean;
+  /** Baqi raqam udhar (Due) me: discount nahi banti, customer ke naam rehti hai */
+  credit?: boolean;
 }
 
 /**
  * Bill ka hisaab. Browser (preview) aur server (asli save) dono yahi function chalate hain.
- * Total = Mila + Discount. Kam paise discount me jate hain. Wapsi sirf cash me.
+ * Total = Mila + Udhar. Kam paise discount me jate hain, ya udhar ho to customer ke naam. Wapsi sirf cash me.
  */
 export function computePayment(subtotal: number, input: PayInput, settings: Pick<Settings, "discountLimitType" | "discountLimitValue">) {
   const v = Math.max(0, Number(input.discountValue) || 0);
@@ -30,7 +32,9 @@ export function computePayment(subtotal: number, input: PayInput, settings: Pick
   let error: string | null = null;
   if (nonCash > due) error = "Card/online amount cannot exceed the bill.";
   const change = sum > due ? sum - due : 0;
-  const short = sum < due ? due - sum : 0;
+  const unpaid = sum < due ? due - sum : 0;
+  const credit = input.credit ? unpaid : 0;
+  const short = unpaid - credit;
   if (!error && change > cash) error = "Change can only be given in cash.";
   if (!error && short > 0 && due > 0 && sum === 0) error = "Enter the amount received.";
   if (!error && short > 0 && sum > 0 && !input.acceptShort) error = "Confirm recording the short payment as discount.";
@@ -43,6 +47,7 @@ export function computePayment(subtotal: number, input: PayInput, settings: Pick
     sum,
     change,
     short,
+    credit,
     error,
     finalDiscount,
     total: subtotal - finalDiscount,

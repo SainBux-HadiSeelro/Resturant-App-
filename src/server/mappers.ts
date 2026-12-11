@@ -4,7 +4,8 @@ import { q } from "./db";
 
 export const ORDER_COLS = `id, bill_no, type, table_id, table_name, status, items, subtotal, discount, short_paid, total,
   payments, received, change, created_at, closed_at, created_by, created_by_name, closed_by, void_reason, voided_at, voided_by,
-  bill_printed_at, bill_printed_total`;
+  bill_printed_at, bill_printed_total, due_amount, due_customer_id,
+  (SELECT cu.name FROM customers cu WHERE cu.id = orders.due_customer_id) AS due_customer_name`;
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -27,6 +28,9 @@ export function toOrder(r: Row): Order {
     payments: (r.payments as Order["payments"]) ?? [],
     received: Number(r.received),
     change: Number(r.change),
+    dueAmount: Number(r.due_amount ?? 0),
+    dueCustomerId: r.due_customer_id == null ? null : Number(r.due_customer_id),
+    dueCustomerName: (r.due_customer_name as string) ?? null,
     createdAt: iso(r.created_at)!,
     closedAt: iso(r.closed_at),
     createdBy: r.created_by == null ? null : String(r.created_by),

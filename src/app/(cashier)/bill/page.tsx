@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Ban, Banknote, Smartphone, CheckCircle2, CircleCheckBig, Plus, Printer, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, Smartphone, CheckCircle2, CircleCheckBig, NotebookPen, Plus, Printer, Trash2, Wallet } from "lucide-react";
 import { call, useOrder, useSettings } from "@/lib/hooks";
 import { payOrder, voidOrder } from "@/server/actions";
 import { computePayment, subtotalOf } from "@/lib/payment";
@@ -12,6 +12,7 @@ import { rs, toRupees } from "@/lib/money";
 import { useProfile } from "@/components/AuthProvider";
 import { Receipt } from "@/components/Receipt";
 import { PinDialog } from "@/components/PinDialog";
+import { CustomerPicker, NO_CUSTOMER, type PickedCustomer } from "@/components/CustomerPicker";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, Badge } from "@/components/ui/card";
@@ -68,6 +69,11 @@ function PaidScreen({ order: initial }: { order: Order }) {
           </Badge>
         </h1>
         {order.status === "void" && <p className="text-sm text-red-700">Reason: {order.voidReason}</p>}
+        {order.dueAmount > 0 && order.status === "paid" && (
+          <p className="rounded-xl bg-amber-50 p-2.5 text-sm text-amber-900 ring-1 ring-amber-200">
+            {rs(order.dueAmount)} of this bill went to Due (udhar): <b>{order.dueCustomerName}</b>
+          </p>
+        )}
         <p className="text-sm text-stone-500">A paid bill cannot be edited or deleted by the cashier.</p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => window.print()}>
@@ -94,7 +100,7 @@ function PaidScreen({ order: initial }: { order: Order }) {
             setVoidOpen(false);
           }}
         >
-          <p className="text-sm text-stone-600">A voided bill is removed from sales but kept on record. A reason is required.</p>
+          <p className="text-sm text-stone-600">A voided bill is removed from sales but kept on record. A reason is required.{order.dueAmount > 0 && ` The due of ${rs(order.dueAmount)} (${order.dueCustomerName}) is also removed.`}</p>
           <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. wrong item entered" required />
           <Button type="submit" variant="destructive" className="w-full" disabled={!reason.trim()}>
             Void
@@ -105,7 +111,8 @@ function PaidScreen({ order: initial }: { order: Order }) {
   );
 }
 
-type Row = { method: PayMethod; amount: string };
+/** "due" = baqi raqam udhar; is ki raqam khud banti hai (bill minus jo mila) */
+type Row = { method: PayMethod | "due"; amount: string };
 
 function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order; print: boolean }) => void }) {
   const profile = useProfile()!;
@@ -114,10 +121,13 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
   const [discInput, setDiscInput] = useState("");
   const [rows, setRows] = useState<Row[]>([{ method: "cash", amount: "" }]);
   const [acceptShort, setAcceptShort] = useState(false);
+  const [customer, setCustomer] = useState<PickedCustomer>(NO_CUSTOMER);
   const [pinOpen, setPinOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const subtotal = subtotalOf(order.items);
+  const onCredit = rows.some((r) => r.method === "due");
+  const choices: Row["method"][] = can(profile, "dues") ? [...PAY_CHOICES, "due"] : PAY_CHOICES;
   const calc = useMemo(
     () =>
       computePayment(
@@ -125,16 +135,17 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
         {
           discountMode: discMode,
           discountValue: Number(discInput) || 0,
-          payments: rows.map((r) => ({ method: r.method, amount: toRupees(r.amount) })),
+          payments: rows.flatMap((r) => (r.method === "due" ? [] : [{ method: r.method, amount: toRupees(r.amount) }])),
           acceptShort: true, // tasdeeq neeche checkbox se
+          credit: onCredit,
         },
         settings,
       ),
-    [discInput, discMode, rows, subtotal, settings],
+    [discInput, discMode, rows, onCredit, subtotal, settings],
   );
 
   const needsShortOk = calc.short > 0 && calc.sum > 0;
-  const canPay = !calc.error && !busy && (calc.short === 0 || (calc.sum > 0 && acceptShort) || calc.due === 0);
+  const canPay = !calc.error && !busy && (calc.credit === 0 || !!customer.name.trim()) && (calc.short === 0 || (calc.sum > 0 && acceptShort) || calc.due === 0);
 
   function setRow(i: number, patch: Partial<Row>) {
     setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -163,6 +174,8 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
         discountValue: Number(discInput) || 0,
         payments: calc.payments,
         acceptShort,
+        credit: onCredit,
+        customer: calc.credit > 0 ? { id: customer.id, name: customer.name, phone: customer.phone } : undefined,
         pin,
       }),
     );
@@ -184,6 +197,8 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
     payments: calc.payments,
     received: calc.sum,
     change: calc.change,
+    dueAmount: calc.credit,
+    dueCustomerName: customer.name.trim() || null,
   };
 
   return (
@@ -204,7 +219,7 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
               <Label>Discount</Label>
               <div className="flex gap-2">
                 <Input inputMode="numeric" value={discInput} onChange={(e) => setDiscInput(e.target.value.replace(/[^\d]/g, ""))} placeholder="0" />
-                <div className="flex overflow-hidden rounded-lg ring-1 ring-stone-300">
+                <div className="flex shrink-0 overflow-hidden rounded-lg ring-1 ring-stone-300">
                   {(["rs", "pct"] as const).map((m) => (
                     <button key={m} className={cn("px-4", discMode === m ? "bg-stone-900 text-white" : "bg-white")} onClick={() => setDiscMode(m)}>
                       {m === "rs" ? "Rs" : "%"}
@@ -220,36 +235,43 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <Label className="mb-0">Payment received</Label>
-                <span className="text-sm text-stone-500">Due: <b className="text-stone-900">{rs(calc.due)}</b></span>
+                <span className="text-sm text-stone-500">To pay: <b className="text-stone-900">{rs(calc.due)}</b></span>
               </div>
               <div className="space-y-2">
                 {rows.map((r, i) => (
-                  <div key={i} className="flex gap-2">
+                  <div key={i} className="flex flex-wrap gap-2">
                     <div className="flex shrink-0 overflow-hidden rounded-xl ring-1 ring-stone-200" role="radiogroup" aria-label="Payment method">
-                      {PAY_CHOICES.map((m) => {
-                        const Icon = m === "cash" ? Banknote : Smartphone;
+                      {choices.map((m) => {
+                        const Icon = m === "cash" ? Banknote : m === "due" ? NotebookPen : Smartphone;
                         const on = r.method === m;
+                        if (m === "due" && !on && onCredit) return null;
                         return (
                           <button
                             key={m}
                             type="button"
                             role="radio"
                             aria-checked={on}
-                            onClick={() => setRow(i, { method: m })}
+                            onClick={() => setRow(i, m === "due" ? { method: m, amount: "" } : { method: m })}
                             className={cn(
-                              "flex items-center gap-1.5 px-3 text-sm font-medium transition-colors",
-                              on ? (m === "cash" ? "bg-emerald-600 text-white" : "bg-sky-600 text-white") : "bg-white text-stone-600 hover:bg-stone-50",
+                              "flex min-h-10 items-center gap-1.5 px-3 text-sm font-medium transition-colors",
+                              on ? (m === "cash" ? "bg-emerald-600 text-white" : m === "due" ? "bg-amber-600 text-white" : "bg-sky-600 text-white") : "bg-white text-stone-600 hover:bg-stone-50",
                             )}
                           >
-                            <Icon className="h-5 w-5" /> {PAY_METHODS[m]}
+                            <Icon className="h-5 w-5" /> {m === "due" ? "Due (Udhar)" : PAY_METHODS[m]}
                           </button>
                         );
                       })}
                     </div>
-                    <Input inputMode="numeric" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value.replace(/[^\d]/g, "") })} placeholder="Amount" />
-                    <Button variant="secondary" onClick={() => fillRemaining(i)} title="Fill remaining amount">
-                      Full
-                    </Button>
+                    {r.method === "due" ? (
+                      <div className="flex min-h-10 min-w-24 flex-1 items-center rounded-lg bg-amber-50 px-3 font-semibold text-amber-900 ring-1 ring-amber-200">{rs(calc.credit)}</div>
+                    ) : (
+                      <>
+                        <Input className="w-auto min-w-24 flex-1" inputMode="numeric" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value.replace(/[^\d]/g, "") })} placeholder="Amount" />
+                        <Button variant="secondary" onClick={() => fillRemaining(i)} title="Fill remaining amount">
+                          Full
+                        </Button>
+                      </>
+                    )}
                     {rows.length > 1 && (
                       <Button variant="ghost" size="icon" aria-label="Remove" onClick={() => setRows((rs_) => rs_.filter((_, j) => j !== i))}>
                         <Trash2 className="h-4 w-4" />
@@ -271,11 +293,15 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
               </div>
             </div>
 
+            {calc.credit > 0 && <CustomerPicker value={customer} onChange={setCustomer} />}
+            {onCredit && calc.credit === 0 && <p className="text-sm text-stone-600">The full amount is received, so nothing goes to Due.</p>}
+
             <div className="space-y-1 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200/70">
               <Line l="Subtotal" r={rs(subtotal)} />
               {calc.manual > 0 && <Line l="Discount" r={`- ${rs(calc.manual)}`} />}
               {calc.short > 0 && calc.sum > 0 && <Line l="Short paid (as discount)" r={`- ${rs(calc.short)}`} className="text-amber-700" />}
               <Line l="Received" r={rs(calc.sum)} />
+              {calc.credit > 0 && <Line l="Due (udhar), to be paid later" r={rs(calc.credit)} className="font-bold text-amber-700" />}
               {calc.change > 0 && <Line l="Change" r={rs(calc.change)} className="text-2xl font-bold text-emerald-700" />}
             </div>
 
@@ -296,12 +322,12 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
                 {order.billPrintedTotal !== subtotal ? ` (it showed ${rs(order.billPrintedTotal ?? 0)}; items changed since)` : ""}.
               </p>
             )}
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <Button size="lg" disabled={!canPay || (calc.sum === 0 && calc.due > 0)} onClick={() => attemptPay(true)}>
-                <Printer className="h-5 w-5" /> Paid + Print receipt
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+              <Button size="lg" disabled={!canPay || (calc.sum === 0 && calc.due > 0 && !calc.credit)} onClick={() => attemptPay(true)}>
+                <Printer className="h-5 w-5" /> {calc.credit > 0 ? "Close + Print receipt" : "Paid + Print receipt"}
               </Button>
-              <Button size="lg" variant="outline" disabled={!canPay || (calc.sum === 0 && calc.due > 0)} onClick={() => attemptPay(false)} title="Mark paid without printing">
-                <CheckCircle2 className="h-5 w-5" /> Paid only
+              <Button size="lg" variant="outline" disabled={!canPay || (calc.sum === 0 && calc.due > 0 && !calc.credit)} onClick={() => attemptPay(false)} title="Close the bill without printing">
+                <CheckCircle2 className="h-5 w-5" /> {calc.credit > 0 ? "Close only" : "Paid only"}
               </Button>
             </div>
           </CardContent>
@@ -347,7 +373,8 @@ function JustPaidScreen({ paid, autoPrint }: { paid: Order; autoPrint: boolean }
       <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-lg shadow-emerald-500/40">
         <CircleCheckBig className="h-9 w-9" />
       </span>
-      <p className="text-2xl font-bold text-emerald-700">Bill {paid.billNo} paid</p>
+      <p className="text-2xl font-bold text-emerald-700">Bill {paid.billNo} {paid.dueAmount > 0 ? "closed" : "paid"}</p>
+      {paid.dueAmount > 0 && <p className="text-xl font-bold text-amber-700">Due from {paid.dueCustomerName}: {rs(paid.dueAmount)}</p>}
       {paid.change > 0 && <p className="text-3xl font-bold">Change: {rs(paid.change)}</p>}
       <p className="text-sm text-stone-600">
         {paid.type === "takeaway" ? "Order closed." : `Table ${paid.tableName ?? ""} is now free.`}
