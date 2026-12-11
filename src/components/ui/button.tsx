@@ -13,10 +13,10 @@ const variants: Record<Variant, string> = {
   success: "bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-md shadow-emerald-600/25 hover:from-emerald-600 hover:to-emerald-700",
 };
 const sizes: Record<Size, string> = {
-  sm: "h-8 px-3 text-sm",
-  md: "h-10 px-4",
-  lg: "h-12 px-6 text-lg",
-  icon: "h-9 w-9",
+  sm: "h-9 px-3 text-sm [&_svg]:h-[18px] [&_svg]:w-[18px]",
+  md: "h-11 px-4 [&_svg]:h-5 [&_svg]:w-5",
+  lg: "h-13 px-6 text-lg [&_svg]:h-6 [&_svg]:w-6",
+  icon: "h-10 w-10 [&_svg]:h-5 [&_svg]:w-5",
 };
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {

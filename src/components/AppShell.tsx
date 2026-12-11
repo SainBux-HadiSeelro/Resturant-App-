@@ -61,8 +61,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {open ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
           </button>
           <Link href={items[0]?.href ?? "/"} className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
-              <ChefHat className="h-5 w-5" />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+              <ChefHat className="h-7 w-7" />
             </span>
             <span className="min-w-0 leading-tight">
               <span className="block truncate font-bold tracking-tight text-stone-900">{settings.name || "Restaurant POS"}</span>
@@ -93,7 +93,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 logout();
               }}
             >
-              <LogOut className="h-5 w-5" />
+              <LogOut className="h-6 w-6" />
             </button>
           </div>
         </div>
@@ -123,7 +123,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
         active ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "text-stone-600 hover:bg-orange-50 hover:text-orange-700",
       )}
     >
-      <Icon className="h-4 w-4" />
+      <Icon className="h-5 w-5" />
       {item.label}
     </Link>
   );

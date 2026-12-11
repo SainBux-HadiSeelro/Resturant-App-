@@ -175,15 +175,15 @@ function OrderScreen() {
       <aside className="flex min-h-[40vh] flex-col rounded-2xl border border-stone-200/80 bg-white/90 p-3 shadow-lg shadow-stone-200/60 backdrop-blur lg:w-96 lg:flex-none">
         <div className="mb-3 flex items-center gap-2">
           <Link href={type === "takeaway" ? "/takeaway/" : "/tables/"} className="rounded-xl p-2 text-stone-600 hover:bg-stone-100" aria-label="Back">
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-6 w-6" />
           </Link>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
-            {type === "takeaway" ? <ShoppingBag className="h-5 w-5" /> : <Utensils className="h-5 w-5" />}
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+            {type === "takeaway" ? <ShoppingBag className="h-6 w-6" /> : <Utensils className="h-6 w-6" />}
           </span>
           <h1 className="text-lg font-bold tracking-tight">{title}</h1>
           {order && type === "dine_in" && (
             <button className="ml-auto flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-stone-600 hover:bg-stone-100" onClick={() => setMoveOpen(true)}>
-              <ArrowRightLeft className="h-4 w-4" /> Move table
+              <ArrowRightLeft className="h-5 w-5" /> Move table
             </button>
           )}
         </div>

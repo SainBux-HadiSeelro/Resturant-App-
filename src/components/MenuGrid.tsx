@@ -18,12 +18,12 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
     <div className="flex h-full flex-col">
       <div className="mb-3 flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-stone-400" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search items…"
-            className="h-11 w-full rounded-xl border border-stone-200 bg-white pl-9 pr-3 shadow-sm outline-none transition focus:border-orange-400 focus:ring-4 focus:ring-orange-100"
+            className="h-11 w-full rounded-xl border border-stone-200 bg-white pl-10 pr-3 shadow-sm outline-none transition focus:border-orange-400 focus:ring-4 focus:ring-orange-100"
           />
         </div>
       </div>
@@ -42,7 +42,7 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
               cat === c && !q ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-orange-50 hover:text-orange-700",
             )}
           >
-            <CatIcon className="h-4 w-4" />
+            <CatIcon className="h-5 w-5" />
             {c === "__all" ? "All" : c}
           </button>
           );
@@ -57,8 +57,8 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
               onClick={() => onAdd(i)}
               className="group flex min-h-24 items-start gap-3 rounded-2xl border border-stone-200/80 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-md active:scale-[0.97]"
             >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-50 text-orange-600 transition-colors group-hover:bg-orange-500 group-hover:text-white">
-                <Icon className="h-5 w-5" />
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-orange-50 text-orange-600 transition-colors group-hover:bg-orange-500 group-hover:text-white">
+                <Icon className="h-7 w-7" />
               </span>
               <span className="flex min-h-full flex-1 flex-col justify-between gap-1 self-stretch">
                 <span className="font-medium leading-tight text-stone-900">{i.name}</span>

@@ -4,8 +4,8 @@ import type { LucideIcon } from "lucide-react";
 export function PageHeader({ icon: Icon, title, sub, children }: { icon: LucideIcon; title: React.ReactNode; sub?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-center gap-3">
-      <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
-        <Icon className="h-6 w-6" />
+      <span className="grid h-13 w-13 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+        <Icon className="h-7 w-7" />
       </span>
       <div className="mr-auto">
         <h1 className="text-xl font-bold tracking-tight text-stone-900">{title}</h1>
@@ -20,8 +20,8 @@ export function PageHeader({ icon: Icon, title, sub, children }: { icon: LucideI
 export function PageTitle({ icon: Icon, title, sub }: { icon: LucideIcon; title: React.ReactNode; sub?: React.ReactNode }) {
   return (
     <div className="mr-auto flex items-center gap-3">
-      <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
-        <Icon className="h-6 w-6" />
+      <span className="grid h-13 w-13 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+        <Icon className="h-7 w-7" />
       </span>
       <div>
         <h1 className="text-xl font-bold tracking-tight text-stone-900">{title}</h1>

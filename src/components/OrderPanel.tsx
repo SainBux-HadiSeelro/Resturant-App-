@@ -32,7 +32,7 @@ export function OrderPanel({
       <div className="flex-1 space-y-2 overflow-y-auto">
         {lines.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-10 text-center text-stone-400">
-            <ShoppingCart className="h-10 w-10 text-stone-300" />
+            <ShoppingCart className="h-14 w-14 text-stone-300" />
             Pick items from the menu
           </div>
         )}
@@ -40,24 +40,24 @@ export function OrderPanel({
           const Icon = iconFor(l.name);
           return (
           <div key={`${l.itemId}-${idx}`} className="rounded-xl border border-stone-200/80 bg-white p-2 shadow-sm">
-            <div className="flex items-center gap-2">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-orange-50 text-orange-600">
-                <Icon className="h-4 w-4" />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-orange-50 text-orange-600">
+                <Icon className="h-6 w-6" />
               </span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{l.name}</div>
+              <div className="min-w-[8rem] flex-1">
+                <div className="font-medium leading-tight">{l.name}</div>
                 <div className="text-xs text-stone-500">
                   {l.qty} × {num(l.price)} = <span className="font-medium text-stone-800">{num(l.qty * l.price)}</span>
                 </div>
               </div>
               {!readOnly && (
-                <div className="flex items-center gap-1">
+                <div className="ml-auto flex items-center gap-1">
                   <button aria-label="Decrease" className="rounded-lg bg-stone-100 p-2 hover:bg-orange-100 hover:text-orange-700" onClick={() => update(idx, { qty: l.qty - 1 })}>
-                    <Minus className="h-4 w-4" />
+                    <Minus className="h-5 w-5" />
                   </button>
                   <span className="w-7 text-center font-semibold">{l.qty}</span>
                   <button aria-label="Increase" className="rounded-lg bg-stone-100 p-2 hover:bg-orange-100 hover:text-orange-700" onClick={() => update(idx, { qty: l.qty + 1 })}>
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-5 w-5" />
                   </button>
                   <button
                     aria-label="Note"
@@ -68,10 +68,10 @@ export function OrderPanel({
                       setNoteIdx(idx);
                     }}
                   >
-                    <StickyNote className="h-4 w-4" />
+                    <StickyNote className="h-5 w-5" />
                   </button>
                   <button aria-label="Remove" className="rounded-lg p-2 text-red-600 hover:bg-red-50" onClick={() => update(idx, null)}>
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-5 w-5" />
                   </button>
                 </div>
               )}

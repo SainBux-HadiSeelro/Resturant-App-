@@ -39,8 +39,8 @@ export function Stat({
       <div className="flex items-start justify-between gap-2">
         <div className={cn("text-sm", highlight ? "text-orange-50" : "text-stone-500")}>{label}</div>
         {Icon && (
-          <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", highlight ? "bg-white/20 text-white" : TONES[tone])}>
-            <Icon className="h-5 w-5" />
+          <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-xl", highlight ? "bg-white/20 text-white" : TONES[tone])}>
+            <Icon className="h-7 w-7" />
           </span>
         )}
       </div>

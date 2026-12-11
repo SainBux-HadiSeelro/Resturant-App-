@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
-import { Download, FileDown, Pencil, Plus, Tags, Trash2, Upload, UtensilsCrossed } from "lucide-react";
+import { Download, Eye, EyeOff, FileDown, Info, LayoutGrid, Pencil, Plus, Tags, Trash2, Upload, UtensilsCrossed } from "lucide-react";
+import { iconFor } from "@/lib/itemIcon";
 import { PageTitle } from "@/components/PageHeader";
 import { saveMenu as saveMenuAction } from "@/server/actions";
 import { call, useMenu, useSettings } from "@/lib/hooks";
@@ -177,7 +178,7 @@ function MenuEditor() {
           <Plus className="h-4 w-4" /> New item
         </Button>
       </div>
-      <p className="text-sm text-stone-500">Changing a price does not affect old bills: each bill stores the price at that time.</p>
+      <p className="flex items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200"><Info className="h-5 w-5 shrink-0" /> Changing a price does not affect old bills: each bill stores the price at that time.</p>
 
       <Card>
         <CardHeader>
@@ -185,25 +186,39 @@ function MenuEditor() {
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
-            {["__all", ...menu.categories].map((c) => (
-              <span
-                key={c}
-                className={cn("inline-flex items-center gap-1 rounded-full py-1 pl-3 pr-1 text-sm ring-1", cat === c ? "bg-orange-600 text-white ring-orange-600" : "bg-white ring-stone-200")}
-              >
-                <button onClick={() => setCat(c)}>{c === "__all" ? `All (${menu.items.length})` : `${c} (${menu.items.filter((i) => i.category === c).length})`}</button>
-                {c !== "__all" && (
-                  <>
-                    <button aria-label="Rename" className="rounded-full p-1 hover:bg-black/10" onClick={() => renameCategory(c)}>
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                    <button aria-label="Remove" className="rounded-full p-1 hover:bg-black/10" onClick={() => removeCategory(c)}>
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </>
-                )}
-                {c === "__all" && <span className="w-2" />}
-              </span>
-            ))}
+            {["__all", ...menu.categories].map((c) => {
+              const CatIcon = c === "__all" ? LayoutGrid : iconFor(c);
+              const active = cat === c;
+              return (
+                <span
+                  key={c}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-2xl py-1.5 pl-1.5 pr-1.5 text-sm font-medium transition-all",
+                    active ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "bg-white ring-1 ring-stone-200 hover:ring-orange-300",
+                  )}
+                >
+                  <button className="flex items-center gap-2 pr-1" onClick={() => setCat(c)}>
+                    <span className={cn("grid h-9 w-9 place-items-center rounded-xl", active ? "bg-white/20" : "bg-orange-50 text-orange-600")}>
+                      <CatIcon className="h-5 w-5" />
+                    </span>
+                    {c === "__all" ? "All" : c}
+                    <span className={cn("rounded-full px-2 py-0.5 text-xs", active ? "bg-white/25" : "bg-stone-100 text-stone-600")}>
+                      {c === "__all" ? menu.items.length : menu.items.filter((i) => i.category === c).length}
+                    </span>
+                  </button>
+                  {c !== "__all" && (
+                    <>
+                      <button aria-label="Rename" title="Rename" className="rounded-lg p-1.5 hover:bg-black/10" onClick={() => renameCategory(c)}>
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button aria-label="Remove" title="Remove" className="rounded-lg p-1.5 hover:bg-black/10" onClick={() => removeCategory(c)}>
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                </span>
+              );
+            })}
           </div>
           <form
             className="flex max-w-sm gap-2"
@@ -214,43 +229,81 @@ function MenuEditor() {
           >
             <Input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="New category (e.g. BBQ)" />
             <Button type="submit" variant="secondary">
-              Add
+              <Plus className="h-4 w-4" /> Add
             </Button>
           </form>
         </CardContent>
       </Card>
 
-      <Card>
-        <div className="divide-y divide-stone-100">
-          {items.length === 0 && <p className="p-4 text-stone-500">No items in this category.</p>}
-          {items.map((i) => (
-            <div key={i.id} className={cn("flex items-center gap-3 px-4 py-2", !i.active && "opacity-50")}>
-              <div className="min-w-0 flex-1">
-                <div className="font-medium">{i.name}</div>
-                <div className="text-xs text-stone-500">{i.category}</div>
-              </div>
-              <div className="w-24 text-right font-semibold">{rs(i.price)}</div>
-              <label className="flex items-center gap-1 text-sm" title="Inactive items are hidden on the order screen">
-                <input type="checkbox" checked={i.active} onChange={() => toggle(i)} /> Active
-              </label>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Edit"
-                onClick={() => {
-                  setIsNew(false);
-                  setEditing(i);
-                }}
-              >
-                <Pencil className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => deleteItem(i)}>
-                <Trash2 className="h-4 w-4 text-red-600" />
-              </Button>
-            </div>
-          ))}
+      {items.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-stone-300 bg-white/60 p-10 text-center text-stone-500">
+          <UtensilsCrossed className="mx-auto mb-3 h-12 w-12 text-stone-300" />
+          No items in this category.
         </div>
-      </Card>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((i) => {
+          const Icon = iconFor(i.name, i.category);
+          return (
+            <div
+              key={i.id}
+              className={cn(
+                "group flex flex-col rounded-2xl border bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg",
+                i.active ? "border-stone-200/80 hover:border-orange-300" : "border-dashed border-stone-300 bg-stone-50",
+              )}
+            >
+              <div className="flex items-start gap-3">
+                <span
+                  className={cn(
+                    "grid h-14 w-14 shrink-0 place-items-center rounded-2xl transition-colors",
+                    i.active ? "bg-gradient-to-br from-orange-100 to-amber-100 text-orange-600 group-hover:from-orange-500 group-hover:to-amber-500 group-hover:text-white" : "bg-stone-200 text-stone-400",
+                  )}
+                >
+                  <Icon className="h-8 w-8" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className={cn("font-semibold leading-tight", !i.active && "text-stone-400 line-through")}>{i.name}</div>
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">
+                    <Tags className="h-3.5 w-3.5" /> {i.category}
+                  </span>
+                </div>
+                <div className="text-right text-lg font-bold text-orange-700">{rs(i.price)}</div>
+              </div>
+              <div className="mt-4 flex items-center gap-2 border-t border-stone-100 pt-3">
+                <button
+                  role="switch"
+                  aria-checked={i.active}
+                  aria-label="Active"
+                  title="Inactive items are hidden on the order screen"
+                  onClick={() => toggle(i)}
+                  className="flex items-center gap-2 text-sm font-medium text-stone-600"
+                >
+                  <span className={cn("relative h-6 w-11 rounded-full transition-colors", i.active ? "bg-emerald-500" : "bg-stone-300")}>
+                    <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", i.active ? "left-[22px]" : "left-0.5")} />
+                  </span>
+                  {i.active ? <><Eye className="h-5 w-5 text-emerald-600" /> On menu</> : <><EyeOff className="h-5 w-5 text-stone-400" /> Hidden</>}
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto"
+                  aria-label="Edit"
+                  title="Edit"
+                  onClick={() => {
+                    setIsNew(false);
+                    setEditing(i);
+                  }}
+                >
+                  <Pencil className="h-5 w-5" />
+                </Button>
+                <Button variant="ghost" size="icon" aria-label="Delete" title="Delete" onClick={() => deleteItem(i)}>
+                  <Trash2 className="h-5 w-5 text-red-600" />
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       <Dialog open={!!editing} onClose={() => setEditing(null)} title={isNew ? "New item" : "Edit item"}>
         {editing && <ItemForm item={editing} categories={menu.categories} onSave={(it) => saveItem(isNew ? { ...it, id: newId(it.name, menu.items) } : it)} />}

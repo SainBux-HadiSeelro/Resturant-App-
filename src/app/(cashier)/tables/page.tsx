@@ -40,7 +40,7 @@ export default function TablesPage() {
           href="/takeaway/"
           className="flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-md transition-all hover:bg-stone-800 active:scale-[0.98]"
         >
-          <ShoppingBag className="h-4 w-4" /> Takeaway
+          <ShoppingBag className="h-5 w-5" /> Takeaway
         </Link>
       </PageHeader>
       {settings.tables.length === 0 && <p className="text-stone-500">No tables. Add tables in Settings.</p>}
@@ -66,11 +66,11 @@ export default function TablesPage() {
                 </div>
                 <span
                   className={cn(
-                    "grid h-10 w-10 place-items-center rounded-xl transition-transform group-hover:scale-110",
+                    "grid h-12 w-12 place-items-center rounded-xl transition-transform group-hover:scale-110",
                     o ? "bg-orange-500 text-white shadow-md shadow-orange-500/30" : "bg-emerald-50 text-emerald-600",
                   )}
                 >
-                  {o ? <Utensils className="h-5 w-5" /> : <Armchair className="h-5 w-5" />}
+                  {o ? <Utensils className="h-7 w-7" /> : <Armchair className="h-7 w-7" />}
                 </span>
               </div>
               {o?.billPrintedAt && (
@@ -80,7 +80,7 @@ export default function TablesPage() {
                     changed ? "bg-amber-200 text-amber-900" : "bg-sky-100 text-sky-800",
                   )}
                 >
-                  {changed ? <TriangleAlert className="h-3 w-3" /> : <Printer className="h-3 w-3" />}
+                  {changed ? <TriangleAlert className="h-4 w-4" /> : <Printer className="h-4 w-4" />}
                   {changed ? "Bill changed" : "Bill given"}
                 </span>
               )}
@@ -88,12 +88,12 @@ export default function TablesPage() {
                 <span className="mt-auto pt-2 text-sm">
                   <span className="text-lg font-bold text-orange-700">{rs(o.subtotal)}</span>
                   <span className="flex items-center gap-1 text-xs text-stone-500">
-                    {o.items.reduce((s, l) => s + l.qty, 0)} items · <Clock className="h-3 w-3" /> {minutesSince(Date.parse(o.createdAt) || now, now)}
+                    {o.items.reduce((s, l) => s + l.qty, 0)} items · <Clock className="h-3.5 w-3.5" /> {minutesSince(Date.parse(o.createdAt) || now, now)}
                   </span>
                 </span>
               ) : (
                 <span className="mt-auto flex items-center gap-1 pt-2 text-sm font-medium text-emerald-600">
-                  <CheckCircle2 className="h-4 w-4" /> Free
+                  <CheckCircle2 className="h-5 w-5" /> Free
                 </span>
               )}
             </Link>

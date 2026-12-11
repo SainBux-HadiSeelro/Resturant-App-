@@ -21,7 +21,7 @@ export default function TakeawayPage() {
       </PageHeader>
       {list.length === 0 ? (
         <div className="mx-auto mt-10 max-w-sm rounded-2xl border border-dashed border-stone-300 bg-white/60 p-10 text-center text-stone-500">
-          <PackageOpen className="mx-auto mb-3 h-10 w-10 text-stone-300" />
+          <PackageOpen className="mx-auto mb-3 h-14 w-14 text-stone-300" />
           No open takeaway orders.
         </div>
       ) : (
@@ -29,8 +29,8 @@ export default function TakeawayPage() {
           {list.map((o, i) => (
             <Link key={o.id} href={`/order/?id=${o.id}`}>
               <Card className="flex gap-3 p-4 transition-all hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-lg">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-orange-500 text-white shadow-md shadow-orange-500/30">
-                  <ShoppingBag className="h-5 w-5" />
+                <span className="grid h-13 w-13 shrink-0 place-items-center rounded-xl bg-orange-500 text-white shadow-md shadow-orange-500/30">
+                  <ShoppingBag className="h-7 w-7" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex justify-between gap-2">
