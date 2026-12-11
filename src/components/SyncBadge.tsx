@@ -3,7 +3,7 @@ import { useConnected } from "@/lib/hooks";
 import { cn } from "@/lib/cn";
 
 /** Green: server aur database se juda. Red: rabta nahi (POS ka server band ya network masla). */
-export function SyncBadge() {
+export function SyncBadge({ labelClass }: { labelClass?: string }) {
   const ok = useConnected();
   const label = ok ? "Connected" : "Server unreachable";
   return (
@@ -15,7 +15,7 @@ export function SyncBadge() {
       )}
     >
       <span className={cn("h-2 w-2 rounded-full", ok ? "bg-emerald-500" : "animate-pulse bg-red-500")} />
-      <span className="hidden 2xl:inline">{label}</span>
+      <span className={labelClass}>{label}</span>
     </span>
   );
 }

@@ -52,60 +52,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   const profile = state.profile;
   const items = NAV.filter((n) => n.show(profile));
+  const sidebar = { items, pathname, profile };
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-40 border-b border-stone-200/70 bg-white/80 shadow-sm shadow-stone-200/50 backdrop-blur-md print:hidden">
-        <div className="flex h-16 items-center gap-3 px-3">
-          <button className="rounded p-2 hover:bg-stone-100 lg:hidden" aria-label="Menu" onClick={() => setOpen((o) => !o)}>
-            {open ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
-          </button>
-          <Link href={items[0]?.href ?? "/"} className="flex shrink-0 items-center gap-2.5">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
-              <ChefHat className="h-7 w-7" />
-            </span>
-            <span className="whitespace-nowrap leading-tight">
-              <span className="block truncate text-2xl font-extrabold leading-none tracking-tight text-stone-900">Restaurant Name</span>
-              <span className="hidden text-[11px] font-medium uppercase tracking-wider text-orange-600 2xl:block">Point of sale</span>
-            </span>
-          </Link>
-          <nav className="ml-2 hidden min-w-0 items-center gap-0.5 overflow-x-auto lg:flex">
-            {items.map((n) => (
-              <NavLink key={n.href} item={n} active={pathname.startsWith(n.href)} />
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <SyncBadge />
-            <span className="hidden items-center gap-2 rounded-full border border-stone-200 bg-white p-1 text-sm text-stone-700 md:flex 2xl:pr-3" title={profile.name}>
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-stone-900 text-xs font-bold text-white">
-                {profile.name.trim().charAt(0).toUpperCase() || "?"}
-              </span>
-              <span className="hidden leading-tight 2xl:block">
-                {profile.name}
-                <span className="block text-[10px] uppercase tracking-wide text-stone-400">{profile.role}</span>
-              </span>
-            </span>
-            <button
-              className="rounded-xl p-2 text-stone-600 transition-colors hover:bg-red-50 hover:text-red-600"
-              title="Logout"
-              aria-label="Logout"
-              onClick={() => {
-                logout();
-              }}
-            >
-              <LogOut className="h-6 w-6" />
-            </button>
-          </div>
-        </div>
-        {open && (
-          <nav className="grid gap-1 border-t border-stone-100 p-2 lg:hidden" onClick={() => setOpen(false)}>
-            {items.map((n) => (
-              <NavLink key={n.href} item={n} active={pathname.startsWith(n.href)} />
-            ))}
-          </nav>
-        )}
+    <div className="min-h-screen md:pl-[72px] lg:pl-64 print:pl-0">
+      {/* Tablet: sirf icons. Desktop: poori sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[72px] border-r border-stone-200 bg-white md:block lg:w-64 print:hidden">
+        <Sidebar {...sidebar} rail />
+      </aside>
+
+      {/* Mobile: upar patli bar, aur menu left se khulta hai */}
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-stone-200 bg-white px-2 md:hidden print:hidden">
+        <button className="rounded-lg p-2 text-stone-700 hover:bg-stone-100" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
+          <MenuIcon className="h-6 w-6" />
+        </button>
+        <span className="truncate text-xl font-extrabold tracking-tight text-stone-900">Restaurant Name</span>
+        <span className="ml-auto">
+          <SyncBadge labelClass="hidden" />
+        </span>
       </header>
-      <main className="flex-1">{children}</main>
+      {open && (
+        <div className="fixed inset-0 z-50 md:hidden print:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-2xl">
+            <button className="absolute right-2 top-3 rounded-lg p-2 text-stone-500 hover:bg-stone-100" aria-label="Close menu" onClick={() => setOpen(false)}>
+              <X className="h-5 w-5" />
+            </button>
+            <Sidebar {...sidebar} onNavigate={() => setOpen(false)} />
+          </aside>
+        </div>
+      )}
+
+      <main>{children}</main>
       {toast && (
         <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-red-600 px-4 py-2.5 text-white shadow-xl shadow-red-600/30 print:hidden">{toast}</div>
       )}
@@ -113,19 +91,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function NavLink({ item, active }: { item: NavItem; active: boolean }) {
-  const Icon = item.icon;
+/** rail: md se lg tak sirf icons, lg par poore naam. Drawer me hamesha poore naam. */
+function Sidebar({ items, pathname, profile, rail, onNavigate }: { items: NavItem[]; pathname: string; profile: UserProfile; rail?: boolean; onNavigate?: () => void }) {
+  const label = rail ? "hidden lg:block" : "block";
+  const row = rail ? "justify-center lg:justify-start" : "justify-start";
   return (
-    <Link
-      href={item.href}
-      className={cn(
-        "flex shrink-0 items-center gap-1.5 rounded-xl px-2 py-2 text-sm font-medium transition-all 2xl:gap-2 2xl:px-2.5",
-        active ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "text-stone-600 hover:bg-orange-50 hover:text-orange-700",
-      )}
-    >
-      <Icon className="h-5 w-5" />
-      {item.label}
-    </Link>
+    <div className="flex h-full flex-col">
+      <Link href={items[0]?.href ?? "/"} onClick={onNavigate} title="Restaurant Name" className={cn("flex h-18 shrink-0 items-center gap-2.5 px-3", row)}>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+          <ChefHat className="h-7 w-7" />
+        </span>
+        <span className={cn("whitespace-nowrap text-xl font-extrabold tracking-tight text-stone-900", label)}>Restaurant Name</span>
+      </Link>
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
+        {items.map((n) => {
+          const active = pathname.startsWith(n.href);
+          const Icon = n.icon;
+          return (
+            <Link
+              key={n.href}
+              href={n.href}
+              onClick={onNavigate}
+              title={n.label}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "relative flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition-colors",
+                row,
+                active ? "bg-orange-50 font-semibold text-orange-700" : "text-stone-600 hover:bg-stone-100 hover:text-stone-900",
+              )}
+            >
+              {active && <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-orange-500" />}
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className={label}>{n.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="shrink-0 space-y-2 border-t border-stone-200 p-3">
+        <div className={cn("flex", row)}>
+          <SyncBadge labelClass={rail ? "hidden lg:inline" : undefined} />
+        </div>
+        <div className={cn("flex items-center gap-2.5", rail && "flex-col lg:flex-row")}>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-stone-900 text-sm font-bold text-white" title={profile.name}>
+            {profile.name.trim().charAt(0).toUpperCase() || "?"}
+          </span>
+          <span className={cn("min-w-0 flex-1 leading-tight", label)}>
+            <span className="block truncate text-sm font-semibold text-stone-900">{profile.name}</span>
+            <span className="block text-[11px] uppercase tracking-wide text-stone-500">{profile.role}</span>
+          </span>
+          <button className="rounded-xl p-2 text-stone-600 transition-colors hover:bg-red-50 hover:text-red-600" title="Logout" aria-label="Logout" onClick={() => logout()}>
+            <LogOut className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

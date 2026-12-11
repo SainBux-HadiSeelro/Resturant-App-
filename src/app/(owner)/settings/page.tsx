@@ -194,7 +194,7 @@ function SettingsForm() {
         </CardContent>
       </Card>
 
-      <div className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white p-3">
+      <div className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white p-3 md:left-[72px] lg:left-64">
         <div className="mx-auto flex max-w-3xl items-center justify-end gap-3">
           {saved && <span className="text-sm text-emerald-700">Saved</span>}
           {saveErr && <span className="text-sm text-red-600">{saveErr}</span>}

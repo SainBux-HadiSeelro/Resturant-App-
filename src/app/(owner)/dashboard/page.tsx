@@ -481,7 +481,7 @@ function Dashboard() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <PaymentTowers
           cash={s.cash}
           online={online}
@@ -518,9 +518,9 @@ function Dashboard() {
         </Card>
       </div>
 
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-wrap">
             <CardTitle>
               {days <= 1 ? (
                 <Clock className="h-5 w-5 text-orange-500" />
@@ -531,7 +531,7 @@ function Dashboard() {
                 ? `${days === 0 ? "Yesterday" : "Today"}'s sales by hour (Rs)`
                 : `Daily sales (Rs), last ${days} days`}
             </CardTitle>
-            <div className="flex overflow-hidden rounded-xl text-sm ring-1 ring-stone-200">
+            <div className="flex max-w-full overflow-x-auto whitespace-nowrap rounded-xl text-sm ring-1 ring-stone-200">
               {([1, 0, 7, 30, 180] as const).map((d) => (
                 <button
                   key={d}

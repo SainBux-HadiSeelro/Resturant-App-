@@ -168,11 +168,11 @@ function OrderScreen() {
   const freeTables = settings.tables.filter((t) => !openOrders.some((o) => o.type === "dine_in" && o.table === t.id));
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] flex-col gap-3 p-3 lg:flex-row">
-      <section className="min-h-0 flex-1 lg:flex-[3]">
+    <div className="flex h-[calc(100dvh-3.5rem)] flex-col gap-3 p-3 md:h-dvh lg:flex-row">
+      <section className="min-h-0 min-w-0 flex-1 lg:flex-[3]">
         <MenuGrid menu={menu} onAdd={add} />
       </section>
-      <aside className="flex min-h-[40vh] flex-col rounded-2xl border border-stone-200/80 bg-white/90 p-3 shadow-lg shadow-stone-200/60 backdrop-blur lg:w-96 lg:flex-none">
+      <aside className="flex min-h-[40vh] flex-col rounded-2xl border border-stone-200/80 bg-white/90 p-3 shadow-lg shadow-stone-200/60 backdrop-blur lg:w-[360px] lg:flex-none xl:w-96">
         <div className="mb-3 flex items-center gap-2">
           <Link href={type === "takeaway" ? "/takeaway/" : "/tables/"} className="rounded-xl p-2 text-stone-600 hover:bg-stone-100" aria-label="Back">
             <ArrowLeft className="h-6 w-6" />

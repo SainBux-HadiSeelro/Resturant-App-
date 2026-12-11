@@ -25,7 +25,7 @@ export default function TakeawayPage() {
           No open takeaway orders.
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {list.map((o, i) => (
             <Link key={o.id} href={`/order/?id=${o.id}`}>
               <Card className="flex gap-3 p-4 transition-all hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-lg">

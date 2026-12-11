@@ -48,7 +48,7 @@ export function MenuGrid({ menu, onAdd }: { menu: Menu; onAdd: (item: MenuItem) 
           );
         })}
       </div>
-      <div className="grid flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 xl:grid-cols-4">
+      <div className="grid flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 min-[1360px]:grid-cols-4">
         {items.map((i) => {
           const Icon = iconFor(i.name, i.category);
           return (
