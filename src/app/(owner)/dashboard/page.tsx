@@ -1,12 +1,41 @@
 "use client";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, Flame, History, type LucideIcon, ReceiptText, ShoppingBag, Smartphone, Sun, TrendingUp, Utensils, Wallet } from "lucide-react";
+import {
+  BadgePercent,
+  Banknote,
+  BarChart3,
+  CalendarDays,
+  CalendarRange,
+  Clock,
+  Flame,
+  History,
+  type LucideIcon,
+  ReceiptText,
+  ShoppingBag,
+  Smartphone,
+  Sun,
+  TrendingUp,
+  Utensils,
+  Wallet,
+} from "lucide-react";
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { RequirePerm } from "@/components/AppShell";
 import { Stat } from "@/components/Stat";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EMPTY_SUMMARY, mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
+import {
+  EMPTY_SUMMARY,
+  mergeSummaries,
+  useSummaryRange,
+} from "@/lib/summaryHooks";
 import { useMenu, useOpenOrders, usePoll, useToday } from "@/lib/hooks";
 import { getHourly, type HourRow } from "@/server/actions";
 import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
@@ -14,28 +43,51 @@ import { num, rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
 
 type PeriodKey = "today" | "yesterday" | "week" | "month";
-const PERIODS: Record<PeriodKey, { label: string; title: string; icon: LucideIcon }> = {
+const PERIODS: Record<
+  PeriodKey,
+  { label: string; title: string; icon: LucideIcon }
+> = {
   today: { label: "Today", title: "Today's sales", icon: Sun },
   yesterday: { label: "Yesterday", title: "Yesterday's sales", icon: History },
-  week: { label: "Last 7 days", title: "Sales: last 7 days", icon: CalendarRange },
-  month: { label: "This month", title: "Sales: this month", icon: CalendarDays },
+  week: {
+    label: "Last 7 days",
+    title: "Sales: last 7 days",
+    icon: CalendarRange,
+  },
+  month: {
+    label: "This month",
+    title: "Sales: this month",
+    icon: CalendarDays,
+  },
 };
 
-function periodRanges(today: string): Record<PeriodKey, { from: string; to: string }> {
+function periodRanges(
+  today: string,
+): Record<PeriodKey, { from: string; to: string }> {
   const t = parseDayKey(today);
   const y = dayKey(addDays(t, -1));
   return {
     today: { from: today, to: today },
     yesterday: { from: y, to: y },
     week: { from: dayKey(addDays(t, -6)), to: today },
-    month: { from: dayKey(new Date(t.getFullYear(), t.getMonth(), 1)), to: today },
+    month: {
+      from: dayKey(new Date(t.getFullYear(), t.getMonth(), 1)),
+      to: today,
+    },
   };
 }
 
 function periodLabel(r: { from: string; to: string }) {
   const f = (k: string, withDay: boolean) =>
-    parseDayKey(k).toLocaleDateString("en-GB", withDay ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "short" });
-  return r.from === r.to ? f(r.from, true) : `${f(r.from, false)} – ${f(r.to, false)}`;
+    parseDayKey(k).toLocaleDateString(
+      "en-GB",
+      withDay
+        ? { weekday: "long", day: "numeric", month: "long" }
+        : { day: "numeric", month: "short" },
+    );
+  return r.from === r.to
+    ? f(r.from, true)
+    : `${f(r.from, false)} – ${f(r.to, false)}`;
 }
 
 function plural(n: number, w: string) {
@@ -43,18 +95,47 @@ function plural(n: number, w: string) {
 }
 
 /** Cash aur Online ke "towers": kitni raqam aur kitne bills */
-function PaymentTowers({ cash, online, cashBills, onlineBills, label }: { cash: number; online: number; cashBills: number; onlineBills: number; label: string }) {
+function PaymentTowers({
+  cash,
+  online,
+  cashBills,
+  onlineBills,
+  label,
+}: {
+  cash: number;
+  online: number;
+  cashBills: number;
+  onlineBills: number;
+  label: string;
+}) {
   const max = Math.max(cash, online, 1);
   const total = cash + online;
   const towers = [
-    { key: "cash", name: "Cash", icon: Banknote, amount: cash, bills: cashBills, bar: "from-emerald-400 to-emerald-600", soft: "bg-emerald-50 text-emerald-700" },
-    { key: "online", name: "Online", icon: Smartphone, amount: online, bills: onlineBills, bar: "from-sky-400 to-sky-600", soft: "bg-sky-50 text-sky-700" },
+    {
+      key: "cash",
+      name: "Cash",
+      icon: Banknote,
+      amount: cash,
+      bills: cashBills,
+      bar: "from-emerald-400 to-emerald-600",
+      soft: "bg-emerald-50 text-emerald-700",
+    },
+    {
+      key: "online",
+      name: "Online",
+      icon: Smartphone,
+      amount: online,
+      bills: onlineBills,
+      bar: "from-sky-400 to-sky-600",
+      soft: "bg-sky-50 text-sky-700",
+    },
   ];
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <Wallet className="text-orange-500" /> Cash vs Online: {label.toLowerCase()}
+          <Wallet className="text-orange-500" /> Cash vs Online:{" "}
+          {label.toLowerCase()}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -62,16 +143,27 @@ function PaymentTowers({ cash, online, cashBills, onlineBills, label }: { cash: 
           {towers.map((t) => {
             const pct = total ? Math.round((t.amount / total) * 100) : 0;
             return (
-              <div key={t.key} className="flex h-full w-28 flex-col items-center justify-end gap-2" title={`${t.name}: ${rs(t.amount)}, ${plural(t.bills, "bill")}`}>
+              <div
+                key={t.key}
+                className="flex h-full w-28 flex-col items-center justify-end gap-2"
+                title={`${t.name}: ${rs(t.amount)}, ${plural(t.bills, "bill")}`}
+              >
                 <div className="text-center">
-                  <div className="text-lg font-bold tabular-nums text-stone-900">{rs(t.amount)}</div>
+                  <div className="text-lg font-bold tabular-nums text-stone-900">
+                    {rs(t.amount)}
+                  </div>
                   <div className="text-xs text-stone-500">
                     {plural(t.bills, "bill")} · {pct}%
                   </div>
                 </div>
                 <div
-                  className={cn("w-full rounded-t-2xl bg-gradient-to-t shadow-md transition-all duration-500", t.bar)}
-                  style={{ height: `${Math.max(3, (t.amount / max) * 100) * 0.7}%` }}
+                  className={cn(
+                    "w-full rounded-t-2xl bg-gradient-to-t shadow-md transition-all duration-500",
+                    t.bar,
+                  )}
+                  style={{
+                    height: `${Math.max(3, (t.amount / max) * 100) * 0.7}%`,
+                  }}
                 />
               </div>
             );
@@ -79,7 +171,13 @@ function PaymentTowers({ cash, online, cashBills, onlineBills, label }: { cash: 
         </div>
         <div className="mt-3 flex justify-around gap-6 px-4">
           {towers.map((t) => (
-            <span key={t.key} className={cn("flex w-28 items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-semibold", t.soft)}>
+            <span
+              key={t.key}
+              className={cn(
+                "flex w-28 items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-semibold",
+                t.soft,
+              )}
+            >
               <t.icon className="h-5 w-5" /> {t.name}
             </span>
           ))}
@@ -95,55 +193,113 @@ function hourLabel(h: number) {
 }
 
 /** Din ki sale har ghante ki (Cash + Online stacked) */
-function HourlyCard({ day, title }: { day: string; title: string }) {
+function HourlyChart({ day }: { day: string }) {
   const r = usePoll(() => getHourly(day), `hourly:${day}`, 10000);
   const rows = r.data ?? [];
   const byHour = new Map(rows.map((x) => [x.hour, x]));
   const nowH = new Date().getHours();
-  const first = rows.length ? Math.min(rows[0].hour, nowH) : Math.max(0, nowH - 6);
-  const last = rows.length ? Math.max(rows[rows.length - 1].hour, day === dayKey() ? nowH : 0) : nowH;
+  const first = rows.length
+    ? Math.min(rows[0].hour, nowH)
+    : Math.max(0, nowH - 6);
+  const last = rows.length
+    ? Math.max(rows[rows.length - 1].hour, day === dayKey() ? nowH : 0)
+    : nowH;
   const start = Math.max(0, Math.min(first, last - 7));
-  const data = [] as { label: string; cash: number; online: number; bills: number }[];
+  const data = [] as {
+    label: string;
+    cash: number;
+    online: number;
+    bills: number;
+  }[];
   for (let h = start; h <= Math.max(last, start + 7) && h < 24; h++) {
     const x = byHour.get(h);
-    data.push({ label: hourLabel(h), cash: x?.cash ?? 0, online: x?.online ?? 0, bills: x?.bills ?? 0 });
+    data.push({
+      label: hourLabel(h),
+      cash: x?.cash ?? 0,
+      online: x?.online ?? 0,
+      bills: x?.bills ?? 0,
+    });
   }
-  const best = rows.reduce<HourRow | null>((b, x) => (!b || x.sales > b.sales ? x : b), null);
+  const best = rows.reduce<HourRow | null>(
+    (b, x) => (!b || x.sales > b.sales ? x : b),
+    null,
+  );
+  const total = rows.reduce((a, x) => a + x.sales, 0);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <Clock className="text-orange-500" /> {title} by hour
-        </CardTitle>
+    <>
+      <div className="mb-2 flex flex-wrap items-center gap-4 text-sm text-stone-600">
+        <span>
+          Total today: <b className="text-stone-900">{rs(total)}</b>
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-sm bg-emerald-500" /> Cash
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-sm bg-sky-500" /> Online
+        </span>
         {best && (
-          <span className="flex items-center gap-1 rounded-full bg-orange-50 px-3 py-1 text-sm font-medium text-orange-700">
-            <Flame className="h-4 w-4" /> Busiest: {hourLabel(best.hour)}–{hourLabel((best.hour + 1) % 24)} ({rs(best.sales)})
+          <span className="ml-auto flex items-center gap-1 rounded-full bg-orange-50 px-3 py-1 font-medium text-orange-700">
+            <Flame className="h-4 w-4" /> Busiest: {hourLabel(best.hour)}–
+            {hourLabel((best.hour + 1) % 24)} ({rs(best.sales)})
           </span>
         )}
-      </CardHeader>
-      <CardContent>
-        <div className="mb-2 flex gap-4 text-sm text-stone-600">
-          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-emerald-500" /> Cash</span>
-          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-sky-500" /> Online</span>
-        </div>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barCategoryGap="20%">
-              <CartesianGrid vertical={false} stroke="#e7e5e4" />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#78716c" }} tickLine={false} axisLine={{ stroke: "#d6d3d1" }} interval={0} />
-              <YAxis tick={{ fontSize: 11, fill: "#78716c" }} tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => (v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v))} allowDecimals={false} />
-              <Tooltip
-                cursor={{ fill: "#f5f5f4" }}
-                formatter={(v, name) => [rs(Number(v)), name === "cash" ? "Cash" : "Online"]}
-                labelFormatter={(l, p) => `${l} · ${p?.[0]?.payload?.bills ?? 0} bills`}
-              />
-              <Bar dataKey="cash" stackId="a" fill="#10b981" stroke="#fff" strokeWidth={1} maxBarSize={36} />
-              <Bar dataKey="online" stackId="a" fill="#0ea5e9" stroke="#fff" strokeWidth={1} radius={[4, 4, 0, 0]} maxBarSize={36} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      <div className="h-64">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            margin={{ top: 4, right: 4, left: 0, bottom: 0 }}
+            barCategoryGap="20%"
+          >
+            <CartesianGrid vertical={false} stroke="#e7e5e4" />
+            <XAxis
+              dataKey="label"
+              tick={{ fontSize: 11, fill: "#78716c" }}
+              tickLine={false}
+              axisLine={{ stroke: "#d6d3d1" }}
+              interval={0}
+            />
+            <YAxis
+              tick={{ fontSize: 11, fill: "#78716c" }}
+              tickLine={false}
+              axisLine={false}
+              width={56}
+              tickFormatter={(v: number) =>
+                v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v)
+              }
+              allowDecimals={false}
+            />
+            <Tooltip
+              cursor={{ fill: "#f5f5f4" }}
+              formatter={(v, name) => [
+                rs(Number(v)),
+                name === "cash" ? "Cash" : "Online",
+              ]}
+              labelFormatter={(l, p) =>
+                `${l} · ${p?.[0]?.payload?.bills ?? 0} bills`
+              }
+            />
+            <Bar
+              dataKey="cash"
+              stackId="a"
+              fill="#10b981"
+              stroke="#fff"
+              strokeWidth={1}
+              maxBarSize={36}
+            />
+            <Bar
+              dataKey="online"
+              stackId="a"
+              fill="#0ea5e9"
+              stroke="#fff"
+              strokeWidth={1}
+              radius={[4, 4, 0, 0]}
+              maxBarSize={36}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </>
   );
 }
 
@@ -160,7 +316,8 @@ function Dashboard() {
   const [period, setPeriod] = useState<PeriodKey>("today");
   const ranges = periodRanges(today);
   // Ek hi query: is mahine ke shuru ya 7 din pehle (jo pehle ho) se aaj tak
-  const earliest = ranges.month.from < ranges.week.from ? ranges.month.from : ranges.week.from;
+  const earliest =
+    ranges.month.from < ranges.week.from ? ranges.month.from : ranges.week.from;
   const periodList = useSummaryRange(earliest, today, 5000);
   const sumOf = (k: PeriodKey) => {
     const { from: f, to: t } = ranges[k];
@@ -170,7 +327,7 @@ function Dashboard() {
   const s = sumOf(period);
   const { orders } = useOpenOrders();
   const { menu } = useMenu();
-  const [days, setDays] = useState<7 | 30 | 180>(30);
+  const [days, setDays] = useState<1 | 7 | 30 | 180>(1);
   const from = dayKey(addDays(parseDayKey(today), -(days - 1)));
   const range = useSummaryRange(from, today, 30000);
 
@@ -186,7 +343,10 @@ function Dashboard() {
 
   const online = s.online;
   const openValue = orders.reduce((a, o) => a + o.subtotal, 0);
-  const names = { ...Object.fromEntries(menu.items.map((i) => [i.id, i.name])), ...(s.itemNames ?? {}) };
+  const names = {
+    ...Object.fromEntries(menu.items.map((i) => [i.id, i.name])),
+    ...(s.itemNames ?? {}),
+  };
   const top = Object.entries(s.items ?? {})
     .filter(([, q]) => q > 0)
     .sort((a, b) => b[1] - a[1])
@@ -196,7 +356,11 @@ function Dashboard() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
-      <PageHeader icon={BarChart3} title={PERIODS[period].title} sub={periodLabel(ranges[period])} />
+      <PageHeader
+        icon={BarChart3}
+        title={PERIODS[period].title}
+        sub={periodLabel(ranges[period])}
+      />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {(Object.keys(PERIODS) as PeriodKey[]).map((k) => {
@@ -209,16 +373,41 @@ function Dashboard() {
               onClick={() => setPeriod(k)}
               className={cn(
                 "flex items-center gap-3 rounded-2xl border p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md",
-                active ? "border-transparent bg-stone-900 text-white shadow-lg" : "border-stone-200/80 bg-white hover:border-orange-300",
+                active
+                  ? "border-transparent bg-stone-900 text-white shadow-lg"
+                  : "border-stone-200/80 bg-white hover:border-orange-300",
               )}
             >
-              <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-xl", active ? "bg-orange-500 text-white" : "bg-orange-50 text-orange-600")}>
+              <span
+                className={cn(
+                  "grid h-12 w-12 shrink-0 place-items-center rounded-xl",
+                  active
+                    ? "bg-orange-500 text-white"
+                    : "bg-orange-50 text-orange-600",
+                )}
+              >
                 <P.icon className="h-7 w-7" />
               </span>
               <span className="min-w-0">
-                <span className={cn("block text-sm font-medium", active ? "text-orange-300" : "text-stone-500")}>{P.label}</span>
-                <span className="block text-lg font-bold tabular-nums">{rs(sum.totalSales)}</span>
-                <span className={cn("block text-xs", active ? "text-stone-400" : "text-stone-400")}>{sum.billCount} {sum.billCount === 1 ? "bill" : "bills"}</span>
+                <span
+                  className={cn(
+                    "block text-sm font-medium",
+                    active ? "text-orange-300" : "text-stone-500",
+                  )}
+                >
+                  {P.label}
+                </span>
+                <span className="block text-lg font-bold tabular-nums">
+                  {rs(sum.totalSales)}
+                </span>
+                <span
+                  className={cn(
+                    "block text-xs",
+                    active ? "text-stone-400" : "text-stone-400",
+                  )}
+                >
+                  {sum.billCount} {sum.billCount === 1 ? "bill" : "bills"}
+                </span>
               </span>
             </button>
           );
@@ -226,26 +415,83 @@ function Dashboard() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} ${s.billCount === 1 ? "bill" : "bills"}`} icon={TrendingUp} highlight />
-        <Stat label="Cash (in drawer)" value={rs(s.cash)} icon={Banknote} tone="emerald" sub={plural(s.cashBills, "bill")} />
-        <Stat label="Online" value={rs(online)} icon={Smartphone} tone="sky" sub={plural(s.onlineBills, "bill")} />
-        <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(s.discount)} sub={s.voidCount ? `${s.voidCount} void bill (${rs(s.voidTotal)})` : undefined} />
-        <Stat label="Dine-in" value={rs(s.dineIn)} icon={Utensils} tone="amber" />
-        <Stat label="Takeaway" value={rs(s.takeaway)} icon={ShoppingBag} tone="violet" />
-        <Stat label="Open orders" icon={Clock} tone="orange" value={String(orders.length)} sub={`${rs(openValue)} not yet paid`} />
-        <Stat label="Average bill" icon={ReceiptText} value={rs(s.billCount ? s.totalSales / s.billCount : 0)} />
+        <Stat
+          label="Total sales"
+          value={rs(s.totalSales)}
+          sub={`${s.billCount} ${s.billCount === 1 ? "bill" : "bills"}`}
+          icon={TrendingUp}
+          highlight
+        />
+        <Stat
+          label="Cash (in drawer)"
+          value={rs(s.cash)}
+          icon={Banknote}
+          tone="emerald"
+          sub={plural(s.cashBills, "bill")}
+        />
+        <Stat
+          label="Online"
+          value={rs(online)}
+          icon={Smartphone}
+          tone="sky"
+          sub={plural(s.onlineBills, "bill")}
+        />
+        <Stat
+          label="Discount"
+          icon={BadgePercent}
+          tone="rose"
+          value={rs(s.discount)}
+          sub={
+            s.voidCount
+              ? `${s.voidCount} void bill (${rs(s.voidTotal)})`
+              : undefined
+          }
+        />
+        <Stat
+          label="Dine-in"
+          value={rs(s.dineIn)}
+          icon={Utensils}
+          tone="amber"
+        />
+        <Stat
+          label="Takeaway"
+          value={rs(s.takeaway)}
+          icon={ShoppingBag}
+          tone="violet"
+        />
+        <Stat
+          label="Open orders"
+          icon={Clock}
+          tone="orange"
+          value={String(orders.length)}
+          sub={`${rs(openValue)} not yet paid`}
+        />
+        <Stat
+          label="Average bill"
+          icon={ReceiptText}
+          value={rs(s.billCount ? s.totalSales / s.billCount : 0)}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <PaymentTowers cash={s.cash} online={online} cashBills={s.cashBills} onlineBills={s.onlineBills} label={PERIODS[period].label} />
+        <PaymentTowers
+          cash={s.cash}
+          online={online}
+          cashBills={s.cashBills}
+          onlineBills={s.onlineBills}
+          label={PERIODS[period].label}
+        />
         <Card>
           <CardHeader>
             <CardTitle>
-              <Flame className="h-5 w-5 text-orange-500" /> Top items: {PERIODS[period].label.toLowerCase()}
+              <Flame className="h-5 w-5 text-orange-500" /> Top items:{" "}
+              {PERIODS[period].label.toLowerCase()}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {top.length === 0 && <p className="text-sm text-stone-500">No bills yet.</p>}
+            {top.length === 0 && (
+              <p className="text-sm text-stone-500">No bills yet.</p>
+            )}
             {top.map(([id, q]) => (
               <div key={id} title={`${names[id] ?? id}: ${q}`}>
                 <div className="flex justify-between text-sm">
@@ -253,7 +499,10 @@ function Dashboard() {
                   <span className="tabular-nums text-stone-700">{q}</span>
                 </div>
                 <div className="mt-0.5 h-2 rounded-full bg-stone-100">
-                  <div className="h-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500" style={{ width: `${(q / maxQ) * 100}%` }} />
+                  <div
+                    className="h-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500"
+                    style={{ width: `${(q / maxQ) * 100}%` }}
+                  />
                 </div>
               </div>
             ))}
@@ -261,40 +510,94 @@ function Dashboard() {
         </Card>
       </div>
 
-      <HourlyCard day={period === "yesterday" ? ranges.yesterday.from : today} title={period === "yesterday" ? "Yesterday" : "Today"} />
-
       <div className="grid gap-4">
         <Card>
           <CardHeader>
             <CardTitle>
-              <CalendarDays className="h-5 w-5 text-orange-500" /> Daily sales (Rs), last {days} days
+              {days === 1 ? (
+                <Clock className="h-5 w-5 text-orange-500" />
+              ) : (
+                <CalendarDays className="h-5 w-5 text-orange-500" />
+              )}{" "}
+              {days === 1
+                ? "Today's sales by hour (Rs)"
+                : `Daily sales (Rs), last ${days} days`}
             </CardTitle>
             <div className="flex overflow-hidden rounded-xl text-sm ring-1 ring-stone-200">
-              {([7, 30, 180] as const).map((d) => (
-                <button key={d} onClick={() => setDays(d)} className={cn("px-3 py-1", days === d ? "bg-stone-900 text-white" : "bg-white hover:bg-stone-50")}>
-                  {d === 180 ? "6 months" : `${d} days`}
+              {([1, 7, 30, 180] as const).map((d) => (
+                <button
+                  key={d}
+                  onClick={() => setDays(d)}
+                  className={cn(
+                    "px-3 py-1",
+                    days === d
+                      ? "bg-stone-900 text-white"
+                      : "bg-white hover:bg-stone-50",
+                  )}
+                >
+                  {d === 1 ? "Today" : d === 180 ? "6 months" : `${d} days`}
                 </button>
               ))}
             </div>
           </CardHeader>
           <CardContent>
-            <p className="mb-2 text-sm text-stone-500">Total for this period: <b className="text-stone-900">{rs(rangeTotal)}</b></p>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chart} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barCategoryGap={2}>
-                  <CartesianGrid vertical={false} stroke="#e7e5e4" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#78716c" }} tickLine={false} axisLine={{ stroke: "#d6d3d1" }} interval="preserveStartEnd" minTickGap={16} />
-                  <YAxis tick={{ fontSize: 11, fill: "#78716c" }} tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => (v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v))} allowDecimals={false} />
-                  <Tooltip cursor={{ fill: "#f5f5f4" }} formatter={(v) => [rs(Number(v)), "Sale"]} labelFormatter={(l) => String(l)} />
-                  <Bar dataKey="sales" fill="#ea580c" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            {days === 1 ? (
+              <HourlyChart day={today} />
+            ) : (
+              <>
+                <p className="mb-2 text-sm text-stone-500">
+                  Total for this period:{" "}
+                  <b className="text-stone-900">{rs(rangeTotal)}</b>
+                </p>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={chart}
+                      margin={{ top: 4, right: 4, left: 0, bottom: 0 }}
+                      barCategoryGap={2}
+                    >
+                      <CartesianGrid vertical={false} stroke="#e7e5e4" />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 11, fill: "#78716c" }}
+                        tickLine={false}
+                        axisLine={{ stroke: "#d6d3d1" }}
+                        interval="preserveStartEnd"
+                        minTickGap={16}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: "#78716c" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={56}
+                        tickFormatter={(v: number) =>
+                          v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v)
+                        }
+                        allowDecimals={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "#f5f5f4" }}
+                        formatter={(v) => [rs(Number(v)), "Sale"]}
+                        labelFormatter={(l) => String(l)}
+                      />
+                      <Bar
+                        dataKey="sales"
+                        fill="#ea580c"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={28}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
-
       </div>
-      <p className="text-xs text-stone-500">Refreshes every 5 seconds. To view from a phone, the phone and this PC must be on the same WiFi.</p>
+      <p className="text-xs text-stone-500">
+        Refreshes every 5 seconds. To view from a phone, the phone and this PC
+        must be on the same WiFi.
+      </p>
     </div>
   );
 }
