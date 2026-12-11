@@ -65,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ChefHat className="h-7 w-7" />
             </span>
             <span className="whitespace-nowrap leading-tight">
-              <span className="block truncate text-2xl font-extrabold leading-none tracking-tight text-stone-900">Restaurant</span>
+              <span className="block truncate text-2xl font-extrabold leading-none tracking-tight text-stone-900">Restaurant Name</span>
               <span className="hidden text-[11px] font-medium uppercase tracking-wider text-orange-600 2xl:block">Point of sale</span>
             </span>
           </Link>
@@ -119,7 +119,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
     <Link
       href={item.href}
       className={cn(
-        "flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-medium transition-all",
+        "flex shrink-0 items-center gap-1.5 rounded-xl px-2 py-2 text-sm font-medium transition-all 2xl:gap-2 2xl:px-2.5",
         active ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "text-stone-600 hover:bg-orange-50 hover:text-orange-700",
       )}
     >
