@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, ChefHat, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
+import { BarChart3, ChefHat, Files, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { can } from "@/lib/perms";
@@ -16,6 +16,7 @@ const NAV: NavItem[] = [
   { href: "/tables/", label: "Tables", icon: LayoutGrid, show: () => true },
   { href: "/takeaway/", label: "Takeaway", icon: ShoppingBag, show: () => true },
   { href: "/dashboard/", label: "Dashboard", icon: BarChart3, show: (u) => can(u, "dashboard") },
+  { href: "/bills/", label: "Bills", icon: Files, show: (u) => can(u, "reports") },
   { href: "/reports/", label: "Reports", icon: ClipboardList, show: (u) => can(u, "reports") },
   { href: "/menu/", label: "Menu", icon: UtensilsCrossed, show: (u) => can(u, "menu") },
   { href: "/settings/", label: "Settings", icon: Settings, show: (u) => can(u, "settings") },
@@ -60,16 +61,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button className="rounded p-2 hover:bg-stone-100 lg:hidden" aria-label="Menu" onClick={() => setOpen((o) => !o)}>
             {open ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
           </button>
-          <Link href={items[0]?.href ?? "/"} className="flex min-w-0 items-center gap-2.5">
+          <Link href={items[0]?.href ?? "/"} className="flex shrink-0 items-center gap-2.5">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
               <ChefHat className="h-7 w-7" />
             </span>
-            <span className="min-w-0 leading-tight">
+            <span className="whitespace-nowrap leading-tight">
               <span className="block truncate font-bold tracking-tight text-stone-900">{settings.name || "Restaurant POS"}</span>
               <span className="block text-[11px] font-medium uppercase tracking-wider text-orange-600">Point of sale</span>
             </span>
           </Link>
-          <nav className="ml-4 hidden items-center gap-1 lg:flex">
+          <nav className="ml-2 hidden min-w-0 items-center gap-0.5 overflow-x-auto lg:flex">
             {items.map((n) => (
               <NavLink key={n.href} item={n} active={pathname.startsWith(n.href)} />
             ))}
@@ -119,7 +120,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
     <Link
       href={item.href}
       className={cn(
-        "flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-all",
+        "flex shrink-0 items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-medium transition-all",
         active ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/30" : "text-stone-600 hover:bg-orange-50 hover:text-orange-700",
       )}
     >

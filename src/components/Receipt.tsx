@@ -13,7 +13,21 @@ function Row({ l, r, b }: { l: string; r: string; b?: boolean }) {
 }
 
 /** 80mm thermal receipt. Print par sirf #receipt dikhta hai (globals.css). */
-export function Receipt({ order, settings, preview }: { order: Order; settings: Settings; preview?: boolean }) {
+export function Receipt({
+  order,
+  settings,
+  preview,
+  duplicate,
+  printable = true,
+}: {
+  order: Order;
+  settings: Settings;
+  preview?: boolean;
+  /** Maalik ki copy: upar "DUPLICATE COPY" likha aata hai */
+  duplicate?: boolean;
+  /** false = sirf screen par dikhane ke liye (print me nahi) */
+  printable?: boolean;
+}) {
   const width = settings.paperWidth === 58 ? "48mm" : "72mm";
   const when = new Date(order.closedAt ?? order.createdAt);
   // Open order printed for the customer before payment: no payment lines
@@ -22,7 +36,7 @@ export function Receipt({ order, settings, preview }: { order: Order; settings: 
   const hr = <div style={{ borderTop: "1px dashed #000", margin: "4px 0" }} />;
 
   return (
-    <div id="receipt" style={{ width, ["--receipt-width" as string]: width }} className="mx-auto bg-white p-2 text-left shadow-sm ring-1 ring-stone-200">
+    <div id={printable ? "receipt" : undefined} style={{ width, ["--receipt-width" as string]: width }} className="receipt mx-auto bg-white p-2 text-left shadow-sm ring-1 ring-stone-200">
       <div style={{ textAlign: "center" }}>
         <div style={{ fontSize: 16, fontWeight: 700 }}>{settings.name}</div>
         {settings.address && <div>{settings.address}</div>}
@@ -31,6 +45,7 @@ export function Receipt({ order, settings, preview }: { order: Order; settings: 
       {hr}
       <Row l={`Bill: ${order.billNo ?? "—"}`} r={order.type === "takeaway" ? "Takeaway" : `Table ${order.tableName ?? order.table}`} />
       <div>{fmtDateTime(when)}</div>
+      {duplicate && <div style={{ textAlign: "center", fontWeight: 700 }}>** DUPLICATE COPY **</div>}
       {order.status === "void" && <div style={{ textAlign: "center", fontWeight: 700 }}>*** VOID ***</div>}
       {unpaid && <div style={{ textAlign: "center", fontWeight: 700 }}>BILL (UNPAID)</div>}
       {hr}

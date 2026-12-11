@@ -209,7 +209,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
         <table className="w-full text-sm tabular-nums">
           <thead className="bg-stone-50 text-left text-stone-500">
             <tr>
-              {["Bill", "Waqt", "Table", "Items", "Discount", "Total", "Payment", ""].map((h) => (
+              {["Bill", "Time", "Table", "Items", "Discount", "Total", "Payment", ""].map((h) => (
                 <th key={h} className="px-3 py-2 font-medium">{h}</th>
               ))}
             </tr>
@@ -250,7 +250,7 @@ function BillsList({ from, to }: { from: string; to: string }) {
           <span className="text-sm text-stone-500">Loading…</span>
         ) : more ? (
           <Button variant="outline" onClick={() => load(bills.length)}>
-            Aur {PAGE} bills
+            {PAGE} more bills
           </Button>
         ) : null}
       </div>
