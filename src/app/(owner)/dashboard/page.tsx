@@ -1,5 +1,5 @@
 "use client";
-import { BadgePercent, Banknote, BarChart3, CalendarDays, Clock, CreditCard, Flame, ReceiptText, ShoppingBag, TrendingUp, Utensils } from "lucide-react";
+import { BadgePercent, Banknote, BarChart3, CalendarDays, CalendarRange, Clock, CreditCard, Flame, History, type LucideIcon, ReceiptText, ShoppingBag, Sun, TrendingUp, Utensils } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RequirePerm } from "@/components/AppShell";
@@ -12,6 +12,31 @@ import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
 
+type PeriodKey = "today" | "yesterday" | "week" | "month";
+const PERIODS: Record<PeriodKey, { label: string; title: string; icon: LucideIcon }> = {
+  today: { label: "Today", title: "Today's sales", icon: Sun },
+  yesterday: { label: "Yesterday", title: "Yesterday's sales", icon: History },
+  week: { label: "Last 7 days", title: "Sales: last 7 days", icon: CalendarRange },
+  month: { label: "This month", title: "Sales: this month", icon: CalendarDays },
+};
+
+function periodRanges(today: string): Record<PeriodKey, { from: string; to: string }> {
+  const t = parseDayKey(today);
+  const y = dayKey(addDays(t, -1));
+  return {
+    today: { from: today, to: today },
+    yesterday: { from: y, to: y },
+    week: { from: dayKey(addDays(t, -6)), to: today },
+    month: { from: dayKey(new Date(t.getFullYear(), t.getMonth(), 1)), to: today },
+  };
+}
+
+function periodLabel(r: { from: string; to: string }) {
+  const f = (k: string, withDay: boolean) =>
+    parseDayKey(k).toLocaleDateString("en-GB", withDay ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "short" });
+  return r.from === r.to ? f(r.from, true) : `${f(r.from, false)} – ${f(r.to, false)}`;
+}
+
 export default function DashboardPage() {
   return (
     <RequirePerm perm="dashboard">
@@ -22,8 +47,17 @@ export default function DashboardPage() {
 
 function Dashboard() {
   const today = useToday();
-  const todayList = useSummaryRange(today, today, 5000);
-  const s = todayList.length ? mergeSummaries(todayList, today) : EMPTY_SUMMARY(today);
+  const [period, setPeriod] = useState<PeriodKey>("today");
+  const ranges = periodRanges(today);
+  // Ek hi query: is mahine ke shuru ya 7 din pehle (jo pehle ho) se aaj tak
+  const earliest = ranges.month.from < ranges.week.from ? ranges.month.from : ranges.week.from;
+  const periodList = useSummaryRange(earliest, today, 5000);
+  const sumOf = (k: PeriodKey) => {
+    const { from: f, to: t } = ranges[k];
+    const list = periodList.filter((d) => d.date >= f && d.date <= t);
+    return list.length ? mergeSummaries(list, k) : EMPTY_SUMMARY(k);
+  };
+  const s = sumOf(period);
   const { orders } = useOpenOrders();
   const { menu } = useMenu();
   const [days, setDays] = useState<7 | 30 | 180>(30);
@@ -52,10 +86,37 @@ function Dashboard() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
-      <PageHeader icon={BarChart3} title="Today's sales" sub={parseDayKey(today).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} />
+      <PageHeader icon={BarChart3} title={PERIODS[period].title} sub={periodLabel(ranges[period])} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} bills`} icon={TrendingUp} highlight />
+        {(Object.keys(PERIODS) as PeriodKey[]).map((k) => {
+          const P = PERIODS[k];
+          const sum = sumOf(k);
+          const active = period === k;
+          return (
+            <button
+              key={k}
+              onClick={() => setPeriod(k)}
+              className={cn(
+                "flex items-center gap-3 rounded-2xl border p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md",
+                active ? "border-transparent bg-stone-900 text-white shadow-lg" : "border-stone-200/80 bg-white hover:border-orange-300",
+              )}
+            >
+              <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-xl", active ? "bg-orange-500 text-white" : "bg-orange-50 text-orange-600")}>
+                <P.icon className="h-7 w-7" />
+              </span>
+              <span className="min-w-0">
+                <span className={cn("block text-sm font-medium", active ? "text-orange-300" : "text-stone-500")}>{P.label}</span>
+                <span className="block text-lg font-bold tabular-nums">{rs(sum.totalSales)}</span>
+                <span className={cn("block text-xs", active ? "text-stone-400" : "text-stone-400")}>{sum.billCount} {sum.billCount === 1 ? "bill" : "bills"}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Total sales" value={rs(s.totalSales)} sub={`${s.billCount} ${s.billCount === 1 ? "bill" : "bills"}`} icon={TrendingUp} highlight />
         <Stat label="Cash (in drawer)" value={rs(s.cash)} icon={Banknote} tone="emerald" />
         <Stat label="Card / online" value={rs(online)} icon={CreditCard} tone="sky" sub={`Card ${num(s.card)} · JazzCash ${num(s.jazzcash)} · Easypaisa ${num(s.easypaisa)}`} />
         <Stat label="Discount" icon={BadgePercent} tone="rose" value={rs(s.discount)} sub={s.voidCount ? `${s.voidCount} void bill (${rs(s.voidTotal)})` : undefined} />
@@ -98,7 +159,7 @@ function Dashboard() {
         <Card>
           <CardHeader>
             <CardTitle>
-              <Flame className="h-5 w-5 text-orange-500" /> Top items today
+              <Flame className="h-5 w-5 text-orange-500" /> Top items: {PERIODS[period].label.toLowerCase()}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
