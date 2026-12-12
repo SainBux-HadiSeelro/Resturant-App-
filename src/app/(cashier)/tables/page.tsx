@@ -6,6 +6,9 @@ import { rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import { PageHeader } from "@/components/PageHeader";
 
+/** Card par zyada se zyada itni lines (bill badge ho to ek kam); baqi "+N more" */
+const MAX_ROWS = 4;
+
 function minutesSince(ms: number, now: number) {
   if (!now) return "";
   const m = Math.max(0, Math.floor((now - ms) / 60000));
@@ -28,10 +31,10 @@ export default function TablesPage() {
         sub={
           <span className="flex items-center gap-3">
             <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-orange-500" /> {busy} busy
+              <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> {busy} busy
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" /> {settings.tables.length - busy} free
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> {settings.tables.length - busy} free
             </span>
           </span>
         }
@@ -44,56 +47,66 @@ export default function TablesPage() {
         </Link>
       </PageHeader>
       {settings.tables.length === 0 && <p className="text-stone-500">No tables. Add tables in Settings.</p>}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {settings.tables.map((t) => {
           const o = byTable.get(t.id);
           const changed = o?.billPrintedAt && o.billPrintedTotal !== o.subtotal;
+          const lines = o?.items ?? [];
+          const rows = o?.billPrintedAt ? MAX_ROWS - 1 : MAX_ROWS;
+          const shown = lines.length <= rows ? lines.length : rows - 1;
+          const extra = lines.length - shown;
           return (
             <Link
               key={t.id}
               href={o ? `/order/?id=${o.id}` : `/order/?table=${t.id}`}
+              aria-label={o ? `Table ${t.name}: busy, ${rs(o.subtotal)}` : `Table ${t.name}: free`}
               className={cn(
-                "group relative flex min-h-36 flex-col overflow-hidden rounded-2xl border p-3.5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]",
-                o
-                  ? "border-orange-300 bg-gradient-to-br from-orange-50 to-amber-100/70 hover:shadow-orange-200"
-                  : "border-stone-200/80 bg-white hover:border-emerald-300 hover:shadow-emerald-100",
+                "group relative flex h-56 flex-col overflow-hidden rounded-2xl p-3.5 text-white shadow-md transition-all hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98]",
+                o ? "bg-red-600 shadow-red-600/25 hover:bg-red-700" : "bg-emerald-600 shadow-emerald-600/25 hover:bg-emerald-700",
               )}
             >
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-xs font-medium uppercase tracking-wide text-stone-400">Table</span>
-                  <span className="block text-3xl font-bold leading-none text-stone-900">{t.name}</span>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-white/80">Table</span>
+                  <span className="block truncate text-3xl font-extrabold leading-none">{t.name}</span>
                 </div>
-                <span
-                  className={cn(
-                    "grid h-12 w-12 place-items-center rounded-xl transition-transform group-hover:scale-110",
-                    o ? "bg-orange-500 text-white shadow-md shadow-orange-500/30" : "bg-emerald-50 text-emerald-600",
-                  )}
-                >
-                  {o ? <Utensils className="h-7 w-7" /> : <Armchair className="h-7 w-7" />}
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/20 transition-transform group-hover:scale-110">
+                  {o ? <Utensils className="h-6 w-6" /> : <Armchair className="h-6 w-6" />}
                 </span>
               </div>
-              {o?.billPrintedAt && (
-                <span
-                  className={cn(
-                    "mt-2 flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-                    changed ? "bg-amber-200 text-amber-900" : "bg-sky-100 text-sky-800",
-                  )}
-                >
-                  {changed ? <TriangleAlert className="h-4 w-4" /> : <Printer className="h-4 w-4" />}
-                  {changed ? "Bill changed" : "Bill given"}
-                </span>
-              )}
+
               {o ? (
-                <span className="mt-auto pt-2 text-sm">
-                  <span className="text-lg font-bold text-orange-700">{rs(o.subtotal)}</span>
-                  <span className="flex items-center gap-1 text-xs text-stone-500">
-                    {o.items.reduce((s, l) => s + l.qty, 0)} items · <Clock className="h-3.5 w-3.5" /> {minutesSince(Date.parse(o.createdAt) || now, now)}
-                  </span>
-                </span>
+                <>
+                  {o.billPrintedAt && (
+                    <span
+                      className={cn(
+                        "mt-1.5 flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold",
+                        changed ? "bg-amber-300 text-amber-950" : "bg-white text-red-700",
+                      )}
+                    >
+                      {changed ? <TriangleAlert className="h-3.5 w-3.5" /> : <Printer className="h-3.5 w-3.5" />}
+                      {changed ? "Bill changed" : "Bill printed"}
+                    </span>
+                  )}
+                  <ul className="mt-1.5 min-h-0 flex-1 space-y-0.5 overflow-hidden text-sm leading-snug">
+                    {lines.slice(0, shown).map((l, i) => (
+                      <li key={i} className="truncate" title={`${l.qty} x ${l.name}`}>
+                        <b>{l.qty} x</b> {l.name}
+                      </li>
+                    ))}
+                    {extra > 0 && <li className="text-xs font-semibold text-white/85">+{extra} more</li>}
+                    {lines.length === 0 && <li className="text-white/85">No items yet</li>}
+                  </ul>
+                  <div className="mt-1 flex items-end justify-between gap-2 border-t border-white/25 pt-1.5">
+                    <span className="text-lg font-extrabold leading-none">{rs(o.subtotal)}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-white/85">
+                      <Clock className="h-3.5 w-3.5" /> {minutesSince(Date.parse(o.createdAt) || now, now)}
+                    </span>
+                  </div>
+                </>
               ) : (
-                <span className="mt-auto flex items-center gap-1 pt-2 text-sm font-medium text-emerald-600">
-                  <CheckCircle2 className="h-5 w-5" /> Free
+                <span className="mt-auto flex items-center gap-1.5 text-lg font-bold">
+                  <CheckCircle2 className="h-6 w-6" /> Free
                 </span>
               )}
             </Link>
