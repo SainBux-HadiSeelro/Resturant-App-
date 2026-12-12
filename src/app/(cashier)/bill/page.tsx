@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Ban, Banknote, Smartphone, CheckCircle2, CircleCheckBig, NotebookPen, Plus, Printer, Trash2, Wallet } from "lucide-react";
 import { call, useOrder, useSettings } from "@/lib/hooks";
-import { payOrder, voidOrder } from "@/server/actions";
+import { payOrder } from "@/server/actions";
 import { computePayment, subtotalOf } from "@/lib/payment";
 import { showError } from "@/lib/toast";
 import { can } from "@/lib/perms";
@@ -12,9 +12,10 @@ import { rs, toRupees } from "@/lib/money";
 import { useProfile } from "@/components/AuthProvider";
 import { Receipt } from "@/components/Receipt";
 import { PinDialog } from "@/components/PinDialog";
+import { VoidBillForm } from "@/components/VoidBillForm";
 import { CustomerPicker, NO_CUSTOMER, type PickedCustomer } from "@/components/CustomerPicker";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { Input, Label, Select } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, Badge } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { PAY_CHOICES, PAY_METHODS, type Order, type PayMethod } from "@/lib/types";
@@ -54,7 +55,6 @@ function PaidScreen({ order: initial }: { order: Order }) {
   const { settings } = useSettings();
   const [order, setOrder] = useState(initial);
   const [voidOpen, setVoidOpen] = useState(false);
-  const [reason, setReason] = useState("");
   const back = order.type === "takeaway" ? "/takeaway/" : "/tables/";
   return (
     <div className="mx-auto grid max-w-4xl gap-4 p-4 md:grid-cols-2">
@@ -88,24 +88,14 @@ function PaidScreen({ order: initial }: { order: Order }) {
       </div>
       <Receipt order={order} settings={settings} />
       <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={`Bill ${order.billNo} `}>
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!reason.trim() || !profile) return;
-            call(() => voidOrder(order.id, reason.trim())).then((r) => {
-              if (r.ok) setOrder(r.data);
-              else showError(r.error);
-            });
+        <VoidBillForm
+          order={order}
+          onCancel={() => setVoidOpen(false)}
+          onVoided={(o) => {
+            setOrder(o);
             setVoidOpen(false);
           }}
-        >
-          <p className="text-sm text-stone-600">A voided bill is removed from sales but kept on record. A reason is required.{order.dueAmount > 0 && ` The due of ${rs(order.dueAmount)} (${order.dueCustomerName}) is also removed.`}</p>
-          <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. wrong item entered" required />
-          <Button type="submit" variant="destructive" className="w-full" disabled={!reason.trim()}>
-            Void
-          </Button>
-        </form>
+        />
       </Dialog>
     </div>
   );

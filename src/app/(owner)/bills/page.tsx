@@ -2,6 +2,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Ban, CheckCircle2, Clock, Copy, Eye, Files, Hourglass, NotebookPen, Printer, ShoppingBag, Utensils } from "lucide-react";
 import { RequirePerm } from "@/components/AppShell";
+import { useProfile } from "@/components/AuthProvider";
+import { VoidBillForm } from "@/components/VoidBillForm";
+import { can } from "@/lib/perms";
 import { PageTitle } from "@/components/PageHeader";
 import { Receipt } from "@/components/Receipt";
 import { Button } from "@/components/ui/button";
@@ -44,7 +47,9 @@ function Bills() {
   const date = day || today;
   const [paid, setPaid] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const profile = useProfile();
   const [viewing, setViewing] = useState<Order | null>(null);
+  const [voiding, setVoiding] = useState(false);
   const [printing, setPrinting] = useState<Order | null>(null);
 
   const load = useCallback(async () => {
@@ -142,13 +147,48 @@ function Bills() {
         </Card>
       </div>
 
-      <Dialog open={!!viewing} onClose={() => setViewing(null)} title={viewing ? `Bill ${viewing.billNo ?? "(no number yet)"} · ${place(viewing)}` : ""}>
-        {viewing && (
+      <Dialog
+        open={!!viewing}
+        onClose={() => {
+          setViewing(null);
+          setVoiding(false);
+        }}
+        title={viewing ? `${voiding ? "Void bill" : "Bill"} ${viewing.billNo ?? "(no number yet)"} · ${place(viewing)}` : ""}
+      >
+        {viewing && voiding && (
+          <VoidBillForm
+            order={viewing}
+            onCancel={() => setVoiding(false)}
+            onVoided={(o) => {
+              setViewing(o);
+              setVoiding(false);
+              setPaid((list) => list.map((x) => (x.id === o.id ? o : x)));
+              load();
+            }}
+          />
+        )}
+        {viewing && !voiding && (
           <div className="space-y-3">
+            {viewing.status === "void" && (
+              <p className="flex items-start gap-1.5 rounded-xl bg-red-50 p-2.5 text-sm text-red-800 ring-1 ring-red-200">
+                <Ban className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  <b>Void</b>
+                  {viewing.voidReason ? `: ${viewing.voidReason}` : ""}
+                </span>
+              </p>
+            )}
             <Receipt order={viewing} settings={settings} duplicate printable={false} />
-            <Button className="w-full" onClick={() => printCopy(viewing)}>
-              <Copy /> Print duplicate copy
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button className="flex-1" onClick={() => printCopy(viewing)}>
+                <Copy /> Print duplicate copy
+              </Button>
+              {viewing.status === "paid" && can(profile, "voidBill") && (
+                <Button variant="destructive" className="flex-1" onClick={() => setVoiding(true)}>
+                  <Ban /> Void bill
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </Dialog>
