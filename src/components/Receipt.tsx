@@ -64,17 +64,21 @@ export function Receipt({
   /** false = sirf screen par dikhane ke liye (print me nahi) */
   printable?: boolean;
 }) {
-  const width = settings.paperWidth === 58 ? "48mm" : "72mm";
+  const narrow = settings.paperWidth === 58;
+  const width = narrow ? "48mm" : "72mm";
+  // Naam bara aur mota; bahut lamba ho to thora chhota taake 2-3 lines se zyada na le
+  const long = settings.name.length > (narrow ? 14 : 22);
+  const nameSize = narrow ? (long ? 16 : 20) : long ? 19 : 24;
   const when = new Date(order.closedAt ?? order.createdAt);
   // Open order printed for the customer before payment: no payment lines
   const unpaid = order.status === "open" && !preview;
   const cashPaid = order.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
-  const hr = <div style={{ borderTop: "1px dashed #000", margin: "4px 0" }} />;
+  const hr = <div style={{ borderTop: "1px dashed #000", margin: "5px 0" }} />;
 
   return (
-    <div id={printable ? "receipt" : undefined} style={{ width, ["--receipt-width" as string]: width }} className="receipt mx-auto bg-white p-2 text-left shadow-sm ring-1 ring-stone-200">
+    <div id={printable ? "receipt" : undefined} style={{ width, fontSize: narrow ? 12 : 13, fontVariantNumeric: "tabular-nums", ["--receipt-width" as string]: width }} className="receipt mx-auto bg-white p-2 text-left shadow-sm ring-1 ring-stone-200">
       <div style={{ textAlign: "center" }}>
-        <div style={{ fontSize: 16, fontWeight: 700 }}>{settings.name}</div>
+        <div style={{ fontSize: nameSize, fontWeight: 800, lineHeight: 1.15, wordBreak: "break-word", marginBottom: 2 }}>{settings.name}</div>
         {settings.address && <div>{settings.address}</div>}
         {settings.phone && <div>{settings.phone}</div>}
       </div>
@@ -105,7 +109,7 @@ export function Receipt({
       {hr}
       <Row l="Subtotal" r={num(order.subtotal)} />
       {order.discount > 0 && <Row l="Discount" r={`-${num(order.discount)}`} />}
-      <div style={{ fontSize: 15 }}>
+      <div style={{ fontSize: 17 }}>
         <Row l="TOTAL" r={`Rs ${num(order.total)}`} b />
       </div>
       {hr}

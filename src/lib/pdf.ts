@@ -44,8 +44,10 @@ const lastY = (d: Doc) => (d as unknown as { lastAutoTable?: { finalY: number } 
 export async function exportSummaryPdf(opts: { restaurant: string; from: string; to: string; days: DailySummary[]; total: DailySummary; names: Record<string, string> }) {
   const { jsPDF, autoTable } = await load();
   const d = new jsPDF({ unit: "mm", format: "a4" });
-  d.setFontSize(14);
+  d.setFontSize(16);
+  d.setFont("helvetica", "bold");
   d.text(`${opts.restaurant}: Sales report`, 14, 14);
+  d.setFont("helvetica", "normal");
   d.setFontSize(10);
   d.text(`${opts.from} to ${opts.to}`, 14, 20);
   const t = opts.total;
@@ -78,8 +80,10 @@ export async function exportSummaryPdf(opts: { restaurant: string; from: string;
 export async function exportBillsPdf(opts: { restaurant: string; from: string; to: string; bills: Order[] }) {
   const { jsPDF, autoTable } = await load();
   const d = new jsPDF({ unit: "mm", format: "a4" });
-  d.setFontSize(14);
+  d.setFontSize(16);
+  d.setFont("helvetica", "bold");
   d.text(`${opts.restaurant}: Bills`, 14, 14);
+  d.setFont("helvetica", "normal");
   d.setFontSize(10);
   d.text(`${opts.from} to ${opts.to} · ${opts.bills.length} bills`, 14, 20);
   autoTable(d, {
@@ -108,8 +112,10 @@ export async function exportBillsPdf(opts: { restaurant: string; from: string; t
 export async function exportMenuPdf(opts: { restaurant: string; address?: string; phone?: string; categories: string[]; items: { name: string; category: string; price: number; active: boolean }[] }) {
   const { jsPDF, autoTable } = await load();
   const d = new jsPDF({ unit: "mm", format: "a4" });
-  d.setFontSize(18);
+  d.setFontSize(22);
+  d.setFont("helvetica", "bold");
   d.text(opts.restaurant, 105, 16, { align: "center" });
+  d.setFont("helvetica", "normal");
   d.setFontSize(10);
   const sub = [opts.address, opts.phone].filter(Boolean).join(" · ");
   if (sub) d.text(sub, 105, 22, { align: "center" });
