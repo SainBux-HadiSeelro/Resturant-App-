@@ -10,5 +10,3 @@ export const DEV_CREDIT = Object.freeze({
   phone: "03113631569",
 });
 
-/** PDF ke liye (wahan icon nahi): "Software design by SAIN BUX SEELRO | WhatsApp / Call: 03113631569" */
-export const DEV_CREDIT_TEXT = `${DEV_CREDIT.line} | WhatsApp / Call: ${DEV_CREDIT.phone}`;

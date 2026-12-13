@@ -2,7 +2,7 @@
 import type { DailySummary, Order } from "./types";
 import { num } from "./money";
 import { dayKey, fmtDateTime } from "./dates";
-import { DEV_CREDIT_TEXT } from "./credit";
+import { DEV_CREDIT } from "./credit";
 
 async function load() {
   const { jsPDF } = await import("jspdf");
@@ -19,8 +19,22 @@ function stampCredit(d: Doc) {
   for (let p = 1; p <= pages; p++) {
     d.setPage(p);
     d.setFontSize(8);
-    d.setTextColor(90);
-    d.text(DEV_CREDIT_TEXT, w / 2, h - 6, { align: "center" });
+    d.setTextColor(40);
+    // "Software design by " normal, naam aur number bold
+    const parts: [string, "normal" | "bold"][] = [
+      [DEV_CREDIT.line.replace(DEV_CREDIT.name, ""), "normal"],
+      [DEV_CREDIT.name, "bold"],
+      ["  |  WhatsApp / Call: ", "normal"],
+      [DEV_CREDIT.phone, "bold"],
+    ];
+    const width = parts.reduce((s, [t, f]) => (d.setFont("helvetica", f), s + d.getTextWidth(t)), 0);
+    let x = (w - width) / 2;
+    for (const [t, f] of parts) {
+      d.setFont("helvetica", f);
+      d.text(t, x, h - 6);
+      x += d.getTextWidth(t);
+    }
+    d.setFont("helvetica", "normal");
   }
   d.setTextColor(0);
 }

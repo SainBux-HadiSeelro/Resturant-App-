@@ -37,9 +37,9 @@ function DevCredit() {
     <div style={{ borderTop: "1px solid #000", marginTop: 6, paddingTop: 3, textAlign: "center", fontSize: 10, lineHeight: 1.35, color: "#000" }}>
       <div>
         {DEV_CREDIT.line.replace(DEV_CREDIT.name, "")}
-        <span style={{ whiteSpace: "nowrap", fontWeight: 700 }}>{DEV_CREDIT.name}</span>
+        <span style={{ whiteSpace: "nowrap", fontWeight: 800, fontSize: 11 }}>{DEV_CREDIT.name}</span>
       </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, fontWeight: 700 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, fontWeight: 800, fontSize: 12 }}>
         <WhatsAppIcon />
         <CallIcon />
         <span>{DEV_CREDIT.phone}</span>
