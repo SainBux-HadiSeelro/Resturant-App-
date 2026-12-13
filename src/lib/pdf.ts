@@ -2,6 +2,7 @@
 import type { DailySummary, Order } from "./types";
 import { num } from "./money";
 import { dayKey, fmtDateTime } from "./dates";
+import { DEV_CREDIT_TEXT } from "./credit";
 
 async function load() {
   const { jsPDF } = await import("jspdf");
@@ -10,6 +11,20 @@ async function load() {
 }
 
 type Doc = InstanceType<Awaited<ReturnType<typeof load>>["jsPDF"]>;
+/** Har PDF ke har page ke neeche software ka credit */
+function stampCredit(d: Doc) {
+  const pages = d.getNumberOfPages();
+  const w = d.internal.pageSize.getWidth();
+  const h = d.internal.pageSize.getHeight();
+  for (let p = 1; p <= pages; p++) {
+    d.setPage(p);
+    d.setFontSize(8);
+    d.setTextColor(90);
+    d.text(DEV_CREDIT_TEXT, w / 2, h - 6, { align: "center" });
+  }
+  d.setTextColor(0);
+}
+
 const lastY = (d: Doc) => (d as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 20;
 
 export async function exportSummaryPdf(opts: { restaurant: string; from: string; to: string; days: DailySummary[]; total: DailySummary; names: Record<string, string> }) {
@@ -42,6 +57,7 @@ export async function exportSummaryPdf(opts: { restaurant: string; from: string;
     styles: { fontSize: 8 },
     headStyles: { fillColor: [68, 64, 60] },
   });
+  stampCredit(d);
   d.save(`sale-report_${opts.from}_${opts.to}.pdf`);
 }
 
@@ -70,6 +86,7 @@ export async function exportBillsPdf(opts: { restaurant: string; from: string; t
     columnStyles: { 3: { cellWidth: 55 } },
     headStyles: { fillColor: [234, 88, 12] },
   });
+  stampCredit(d);
   d.save(`bills_${opts.from}_${opts.to}.pdf`);
 }
 
@@ -101,5 +118,6 @@ export async function exportMenuPdf(opts: { restaurant: string; address?: string
     });
     y = lastY(d) + 6;
   }
+  stampCredit(d);
   d.save(`menu_${dayKey()}.pdf`);
 }

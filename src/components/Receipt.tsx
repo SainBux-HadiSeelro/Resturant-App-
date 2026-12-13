@@ -2,12 +2,48 @@ import type { Order, Settings } from "@/lib/types";
 import { PAY_METHODS } from "@/lib/types";
 import { num } from "@/lib/money";
 import { fmtDateTime } from "@/lib/dates";
+import { DEV_CREDIT } from "@/lib/credit";
 
 function Row({ l, r, b }: { l: string; r: string; b?: boolean }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", fontWeight: b ? 700 : 400 }}>
       <span>{l}</span>
       <span>{r}</span>
+    </div>
+  );
+}
+
+/** WhatsApp jaisa nishaan (bubble ke andar phone), seedha SVG: printer par kala chhapta hai */
+function WhatsAppIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" aria-label="WhatsApp" style={{ display: "inline-block", verticalAlign: "-1px" }}>
+      <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M8.6 7.2c.3-.3.8-.3 1 .1l1 1.9c.2.3.1.7-.1 1l-.6.6c.6 1.2 1.6 2.2 2.8 2.8l.6-.6c.3-.2.7-.3 1-.1l1.9 1c.4.2.4.7.1 1l-.8.8c-.5.5-1.3.6-1.9.3a10 10 0 0 1-5.6-5.6c-.3-.6-.2-1.4.3-1.9Z" fill="#000" />
+    </svg>
+  );
+}
+
+function CallIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" aria-label="Call" style={{ display: "inline-block", verticalAlign: "-1px" }}>
+      <path d="M6.6 2.5c.5-.5 1.3-.4 1.7.2l2 3.2c.3.5.3 1.2-.2 1.6L8.7 8.9a13 13 0 0 0 6.4 6.4l1.4-1.4c.4-.5 1.1-.5 1.6-.2l3.2 2c.6.4.7 1.2.2 1.7l-1.6 1.6c-.9.9-2.2 1.2-3.4.8A19 19 0 0 1 4.2 7.5c-.4-1.2-.1-2.5.8-3.4Z" fill="#000" />
+    </svg>
+  );
+}
+
+/** Software ka credit: har receipt ke neeche hamesha, settings se band nahi hota */
+function DevCredit() {
+  return (
+    <div style={{ borderTop: "1px solid #000", marginTop: 6, paddingTop: 3, textAlign: "center", fontSize: 10, lineHeight: 1.35, color: "#000" }}>
+      <div>
+        {DEV_CREDIT.line.replace(DEV_CREDIT.name, "")}
+        <span style={{ whiteSpace: "nowrap", fontWeight: 700 }}>{DEV_CREDIT.name}</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, fontWeight: 700 }}>
+        <WhatsAppIcon />
+        <CallIcon />
+        <span>{DEV_CREDIT.phone}</span>
+      </div>
     </div>
   );
 }
@@ -86,7 +122,8 @@ export function Receipt({
         </>
       )}
       {hr}
-      <div style={{ textAlign: "center", marginTop: 4 }}>{settings.footer}</div>
+      {settings.footer && <div style={{ textAlign: "center", marginTop: 4, wordBreak: "break-word" }}>{settings.footer}</div>}
+      <DevCredit />
       <div style={{ height: 8 }} />
     </div>
   );
