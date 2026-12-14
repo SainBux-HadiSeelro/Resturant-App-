@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertTriangle, BadgePercent, KeyRound, LayoutGrid, Plus, Printer, Settings as SettingsIcon, Store, Trash2 } from "lucide-react";
+import { AlertTriangle, BadgePercent, KeyRound, LayoutGrid, Plus, Settings as SettingsIcon, Store, Trash2 } from "lucide-react";
 import { PageTitle } from "@/components/PageHeader";
 import { saveSettings, setOwnerPin } from "@/server/actions";
 import { call, useOpenOrders, useSettings } from "@/lib/hooks";
@@ -177,22 +177,6 @@ function SettingsForm() {
           </CardContent>
         </Card>
       )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle><Printer className="h-5 w-5 text-orange-500" /> Printer setup (one time)</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm text-stone-700">
-          <ol className="list-decimal space-y-1 pl-5">
-            <li>Install the printer&apos;s Windows driver and set it as the default printer.</li>
-            <li>In printer settings, set paper to 80mm (72mm print area) and margins to zero.</li>
-            <li>Create a Chrome shortcut like this so no print dialog appears:</li>
-          </ol>
-          <code className="block overflow-x-auto rounded bg-stone-100 p-2 text-xs">
-            &quot;C:\Program Files\Google\Chrome\Application\chrome.exe&quot; --kiosk-printing --app=http://localhost:3002
-          </code>
-        </CardContent>
-      </Card>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white p-3 md:left-[72px] lg:left-64">
         <div className="mx-auto flex max-w-3xl items-center justify-end gap-3">
