@@ -8,6 +8,7 @@ import { useAuth, useAuthRefresh } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export default function LoginPage() {
   const state = useAuth();
@@ -46,6 +47,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
+      <ThemeToggle className="fixed right-3 top-3" />
       <Card className="w-full max-w-sm shadow-xl shadow-orange-900/10">
         <CardContent className="p-6">
           <div className="mb-6 text-center">

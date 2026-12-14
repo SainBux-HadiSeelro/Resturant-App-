@@ -24,6 +24,14 @@ import { getDueTotal, getHourly, type HourRow } from "@/server/actions";
 import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { cn } from "@/lib/cn";
+import { useDark } from "@/lib/theme";
+
+/** Charts ke rang: light aur dark dono mein parhne ke qabil */
+function useChartColors() {
+  return useDark()
+    ? { grid: "#36302c", tick: "#a8a29e", axis: "#4a433e", cursor: "#24201d", barStroke: "#1c1917", tipBg: "#1c1917", tipBorder: "#4a433e", tipText: "#eeeceb" }
+    : { grid: "#e7e5e4", tick: "#78716c", axis: "#d6d3d1", cursor: "#f5f5f4", barStroke: "#fff", tipBg: "#fff", tipBorder: "#e7e5e4", tipText: "#1c1917" };
+}
 
 type PeriodKey = "today" | "yesterday" | "week" | "month";
 const PERIODS: Record<
@@ -190,6 +198,7 @@ function hourLabel(h: number) {
 
 /** Din ki sale har ghante ki (Cash + Online stacked) */
 function HourlyChart({ day, label }: { day: string; label: string }) {
+  const cc = useChartColors();
   const r = usePoll(() => getHourly(day), `hourly:${day}`, 10000);
   const rows = r.data ?? [];
   const byHour = new Map(rows.map((x) => [x.hour, x]));
@@ -252,16 +261,16 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
             margin={{ top: 4, right: 4, left: 0, bottom: 0 }}
             barCategoryGap="20%"
           >
-            <CartesianGrid vertical={false} stroke="#e7e5e4" />
+            <CartesianGrid vertical={false} stroke={cc.grid} />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 11, fill: "#78716c" }}
+              tick={{ fontSize: 11, fill: cc.tick }}
               tickLine={false}
-              axisLine={{ stroke: "#d6d3d1" }}
+              axisLine={{ stroke: cc.axis }}
               interval={0}
             />
             <YAxis
-              tick={{ fontSize: 11, fill: "#78716c" }}
+              tick={{ fontSize: 11, fill: cc.tick }}
               tickLine={false}
               axisLine={false}
               width={56}
@@ -271,7 +280,9 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
               allowDecimals={false}
             />
             <Tooltip
-              cursor={{ fill: "#f5f5f4" }}
+              cursor={{ fill: cc.cursor }}
+              contentStyle={{ background: cc.tipBg, borderColor: cc.tipBorder, color: cc.tipText, borderRadius: 10 }}
+              labelStyle={{ color: cc.tipText, fontWeight: 600 }}
               formatter={(v, name) => [
                 rs(Number(v)),
                 name === "cash" ? "Cash" : name === "due" ? "Due" : "Online",
@@ -284,7 +295,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
               dataKey="cash"
               stackId="a"
               fill="#10b981"
-              stroke="#fff"
+              stroke={cc.barStroke}
               strokeWidth={1}
               maxBarSize={36}
             />
@@ -292,7 +303,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
               dataKey="online"
               stackId="a"
               fill="#0ea5e9"
-              stroke="#fff"
+              stroke={cc.barStroke}
               strokeWidth={1}
               maxBarSize={36}
             />
@@ -300,7 +311,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
               dataKey="due"
               stackId="a"
               fill="#f59e0b"
-              stroke="#fff"
+              stroke={cc.barStroke}
               strokeWidth={1}
               radius={[4, 4, 0, 0]}
               maxBarSize={36}
@@ -321,6 +332,7 @@ export default function DashboardPage() {
 }
 
 function Dashboard() {
+  const cc = useChartColors();
   const today = useToday();
   const [period, setPeriod] = useState<PeriodKey>("today");
   const ranges = periodRanges(today);
@@ -620,17 +632,17 @@ function Dashboard() {
                       margin={{ top: 4, right: 4, left: 0, bottom: 0 }}
                       barCategoryGap={2}
                     >
-                      <CartesianGrid vertical={false} stroke="#e7e5e4" />
+                      <CartesianGrid vertical={false} stroke={cc.grid} />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 11, fill: "#78716c" }}
+                        tick={{ fontSize: 11, fill: cc.tick }}
                         tickLine={false}
-                        axisLine={{ stroke: "#d6d3d1" }}
+                        axisLine={{ stroke: cc.axis }}
                         interval="preserveStartEnd"
                         minTickGap={16}
                       />
                       <YAxis
-                        tick={{ fontSize: 11, fill: "#78716c" }}
+                        tick={{ fontSize: 11, fill: cc.tick }}
                         tickLine={false}
                         axisLine={false}
                         width={56}
@@ -640,7 +652,9 @@ function Dashboard() {
                         allowDecimals={false}
                       />
                       <Tooltip
-                        cursor={{ fill: "#f5f5f4" }}
+                        cursor={{ fill: cc.cursor }}
+              contentStyle={{ background: cc.tipBg, borderColor: cc.tipBorder, color: cc.tipText, borderRadius: 10 }}
+              labelStyle={{ color: cc.tipText, fontWeight: 600 }}
                         formatter={(v) => [rs(Number(v)), "Sale"]}
                         labelFormatter={(l) => String(l)}
                       />

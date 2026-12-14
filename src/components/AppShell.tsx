@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { BarChart3, ChefHat, NotebookPen, Files, HandCoins, ClipboardList, LayoutGrid, LogOut, Menu as MenuIcon, Settings, ShoppingBag, Users, UtensilsCrossed, X } from "lucide-react";
 import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
+import { ThemeToggle } from "./ThemeToggle";
 import { can } from "@/lib/perms";
 import type { Permission, UserProfile } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -68,8 +69,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <MenuIcon className="h-6 w-6" />
         </button>
         <span className="truncate text-xl font-extrabold tracking-tight text-stone-900">Restaurant Name</span>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-1">
           <SyncBadge labelClass="hidden" />
+          <ThemeToggle />
         </span>
       </header>
       {open && (
@@ -104,7 +106,17 @@ function Sidebar({ items, pathname, profile, rail, onNavigate }: { items: NavIte
         </span>
         <span className={cn("whitespace-nowrap text-xl font-extrabold tracking-tight text-stone-900", label)}>Restaurant Name</span>
       </Link>
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
+      <div className={cn("px-3 pb-1", rail && "flex justify-center lg:block")}>
+        {rail ? (
+          <>
+            <ThemeToggle className="lg:hidden" />
+            <ThemeToggle withLabel className="hidden lg:flex" />
+          </>
+        ) : (
+          <ThemeToggle withLabel />
+        )}
+      </div>
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto border-t border-stone-200 px-3 py-2">
         {items.map((n) => {
           const active = pathname.startsWith(n.href);
           const Icon = n.icon;

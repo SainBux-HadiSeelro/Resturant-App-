@@ -62,3 +62,144 @@ body {
     box-shadow: none !important;
   }
 }
+
+/* ---------- Dark mode (sirf screen par; print hamesha safed kaghaz, kaala text) ---------- */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@media screen {
+  .dark {
+    color-scheme: dark;
+    --background: #0f0d0c;
+    --foreground: #eeeceb;
+    /* stone ulta: halka -> gehra */
+    --color-stone-50: #141210;
+    --color-stone-100: #24201d;
+    --color-stone-200: #36302c;
+    --color-stone-300: #4a433e;
+    --color-stone-400: #8a827c;
+    --color-stone-500: #a8a29e;
+    --color-stone-600: #c9c4bf;
+    --color-stone-700: #dedad6;
+    --color-stone-800: #eeeceb;
+    --color-stone-900: #f7f6f5;
+    --color-stone-950: #ffffff;
+    /* halke rang (50-200) gehre, gehre text (700-900) halke */
+    --color-orange-50: #392517;
+    --color-orange-100: #512f17;
+    --color-orange-200: #703b17;
+    --color-orange-700: #fdba74;
+    --color-orange-800: #fed7aa;
+    --color-orange-900: #ffedd5;
+    --color-amber-50: #382a15;
+    --color-amber-100: #503914;
+    --color-amber-200: #6e4c12;
+    --color-amber-700: #fcd34d;
+    --color-amber-800: #fde68a;
+    --color-amber-900: #fef3c7;
+    --color-emerald-50: #1a2e25;
+    --color-emerald-100: #193f30;
+    --color-emerald-200: #17563f;
+    --color-emerald-700: #6ee7b7;
+    --color-emerald-800: #a7f3d0;
+    --color-emerald-900: #d1fae5;
+    --color-red-50: #371f1d;
+    --color-red-100: #4f2322;
+    --color-red-200: #6c2928;
+    --color-red-700: #fca5a5;
+    --color-red-800: #fecaca;
+    --color-red-900: #fee2e2;
+    --color-sky-50: #1a2b32;
+    --color-sky-100: #193b49;
+    --color-sky-200: #174e67;
+    --color-sky-700: #7dd3fc;
+    --color-sky-800: #bae6fd;
+    --color-sky-900: #e0f2fe;
+    --color-rose-50: #381e20;
+    --color-rose-100: #502228;
+    --color-rose-200: #6e2732;
+    --color-rose-700: #fda4af;
+    --color-rose-800: #fecdd3;
+    --color-rose-900: #ffe4e6;
+    --color-violet-50: #2a2234;
+    --color-violet-100: #37294d;
+    --color-violet-200: #46326c;
+    --color-violet-700: #c4b5fd;
+    --color-violet-800: #ddd6fe;
+    --color-violet-900: #ede9fe;
+    --color-teal-50: #1b2e2a;
+    --color-teal-100: #1a3f39;
+    --color-teal-200: #19554d;
+    --color-teal-700: #5eead4;
+    --color-teal-800: #99f6e4;
+    --color-teal-900: #ccfbf1;
+    --color-green-50: #1d2f20;
+    --color-green-100: #1d4228;
+    --color-green-200: #1e5a32;
+    --color-green-700: #86efac;
+    --color-green-800: #bbf7d0;
+    --color-green-900: #dcfce7;
+    --color-yellow-50: #372d15;
+    --color-yellow-100: #4d3e13;
+    --color-yellow-200: #6a5411;
+    --color-yellow-700: #fde047;
+    --color-yellow-800: #fef08a;
+    --color-yellow-900: #fef9c3;
+  }
+  .dark body,
+  html.dark {
+    background:
+      radial-gradient(1200px 500px at 100% -10%, #2a1608 0%, transparent 60%),
+      radial-gradient(900px 400px at -10% 110%, #241a06 0%, transparent 55%),
+      var(--background);
+    background-attachment: fixed;
+  }
+  /* Card / safed hisse */
+  .dark .bg-white {
+    background-color: #1c1917;
+  }
+  .dark .bg-white\/90 {
+    background-color: rgb(28 25 23 / 0.9);
+  }
+  .dark .bg-white\/60 {
+    background-color: rgb(28 25 23 / 0.6);
+  }
+  /* Kaale button (jaise Takeaway) dark mein bhi gehre rahein */
+  .dark .bg-stone-900 {
+    background-color: #3a3330;
+  }
+  /* Gehre dabbe ke andar halka text halka hi rahe */
+  .dark .bg-stone-900 .text-stone-300 {
+    color: #d6d3d1;
+  }
+  .dark .bg-stone-900 .text-stone-400 {
+    color: #a8a29e;
+  }
+  .dark .hover\:bg-stone-800:hover {
+    background-color: #4a423e;
+  }
+  /* Laal/hare cards aur gradient buttons ka hover waisa hi */
+  .dark .hover\:bg-red-700:hover {
+    background-color: #b91c1c;
+  }
+  .dark .hover\:bg-emerald-700:hover {
+    background-color: #047857;
+  }
+  .dark .hover\:to-orange-700:hover {
+    --tw-gradient-to: #c2410c;
+  }
+  .dark .hover\:to-emerald-700:hover {
+    --tw-gradient-to: #047857;
+  }
+  .dark .hover\:to-red-700:hover {
+    --tw-gradient-to: #b91c1c;
+  }
+  .dark .shadow-orange-900\/10 {
+    --tw-shadow-color: rgb(0 0 0 / 0.35);
+  }
+  /* Bill ka preview screen par bhi safed kaghaz jaisa */
+  .dark .receipt,
+  .dark .receipt.bg-white {
+    background-color: #fff;
+    color: #000;
+  }
+}
