@@ -48,6 +48,13 @@ function DevCredit() {
   );
 }
 
+/** Print par sirf serial: "261214-001" -> "001" (tareekh neeche alag likhi hoti hai). Doosra format ho to poora number. */
+export function billSerial(billNo: string | null | undefined) {
+  if (!billNo) return "—";
+  const m = /^\d{6}-(\d+)$/.exec(billNo);
+  return m ? m[1] : billNo;
+}
+
 /** 80mm thermal receipt. Print par sirf #receipt dikhta hai (globals.css). */
 export function Receipt({
   order,
@@ -83,7 +90,7 @@ export function Receipt({
         {settings.phone && <div>{settings.phone}</div>}
       </div>
       {hr}
-      <Row l={`Bill: ${order.billNo ?? "—"}`} r={order.type === "takeaway" ? "Takeaway" : `Table ${order.tableName ?? order.table}`} />
+      <Row l={`Bill: ${billSerial(order.billNo)}`} r={order.type === "takeaway" ? "Takeaway" : `Table ${order.tableName ?? order.table}`} />
       <div>{fmtDateTime(when)}</div>
       {duplicate && <div style={{ textAlign: "center", fontWeight: 700 }}>** DUPLICATE COPY **</div>}
       {order.status === "void" && <div style={{ textAlign: "center", fontWeight: 700 }}>*** VOID ***</div>}
