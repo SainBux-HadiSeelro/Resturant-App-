@@ -86,7 +86,8 @@ function PaidScreen({ order: initial }: { order: Order }) {
           )}
         </div>
       </div>
-      <Receipt order={order} settings={settings} />
+      {/* Yahan se har print dobara wali copy hai */}
+      <Receipt order={order} settings={settings} duplicate />
       <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={`Bill ${order.billNo} `}>
         <VoidBillForm
           order={order}
@@ -341,6 +342,9 @@ function PayScreen({ order, onPaid }: { order: Order; onPaid: (r: { order: Order
 function JustPaidScreen({ paid, autoPrint }: { paid: Order; autoPrint: boolean }) {
   const router = useRouter();
   const { settings } = useSettings();
+  // Pehli print asli, us ke baad har print par DUPLICATE COPY
+  const [printed, setPrinted] = useState(autoPrint);
+  const [duplicate, setDuplicate] = useState(false);
   const backHref = paid.type === "takeaway" ? "/takeaway/" : "/tables/";
   useEffect(() => {
     if (!autoPrint) return;
@@ -371,14 +375,19 @@ function JustPaidScreen({ paid, autoPrint }: { paid: Order; autoPrint: boolean }
         {left !== null && left > 0 && <> Going back in {left}s… <button className="underline" onClick={() => setLeft(null)}>Stay here</button></>}
       </p>
       <div className="flex justify-center gap-2">
-        <Button variant="outline" onClick={() => { setLeft(null); window.print(); }}>
-          <Printer className="h-4 w-4" /> {autoPrint ? "Reprint" : "Print receipt"}
+        <Button variant="outline" onClick={() => {
+            setLeft(null);
+            setDuplicate(printed);
+            setPrinted(true);
+            setTimeout(() => window.print(), 100);
+          }}>
+          <Printer className="h-4 w-4" /> {printed ? "Reprint" : "Print receipt"}
         </Button>
         <Button size="lg" onClick={() => router.push(backHref)}>
           OK, next order
         </Button>
       </div>
-      <Receipt order={paid} settings={settings} />
+      <Receipt order={paid} settings={settings} duplicate={duplicate} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Ban, CheckCircle2, Clock, Copy, Eye, Files, Hourglass, NotebookPen, Printer, ShoppingBag, Utensils } from "lucide-react";
+import { Ban, CheckCircle2, Clock, Copy, Eye, Files, Hourglass, NotebookPen, Printer, ShoppingBag, TriangleAlert, Utensils } from "lucide-react";
 import { RequirePerm } from "@/components/AppShell";
 import { useProfile } from "@/components/AuthProvider";
 import { VoidBillForm } from "@/components/VoidBillForm";
@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
-import { listBills } from "@/server/actions";
-import { call, useNow, useOpenOrders, useSettings, useToday } from "@/lib/hooks";
+import { listBills, listOrderEvents } from "@/server/actions";
+import { call, useNow, useOpenOrders, usePoll, useSettings, useToday } from "@/lib/hooks";
 import { fmtDateTime } from "@/lib/dates";
 import { rs } from "@/lib/money";
 import { showError } from "@/lib/toast";
@@ -147,6 +147,8 @@ function Bills() {
         </Card>
       </div>
 
+      <Changes date={date} />
+
       <Dialog
         open={!!viewing}
         onClose={() => {
@@ -200,6 +202,50 @@ function Bills() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Cancel hue orders, aur customer ko bill dene ke baad kam kiye gaye bills */
+function Changes({ date }: { date: string }) {
+  const r = usePoll(() => listOrderEvents(date, date), `events:${date}`, 10000);
+  const list = r.data ?? [];
+  const lost = list.reduce((s, e) => s + e.before - e.after, 0);
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader>
+        <CardTitle>
+          <TriangleAlert className="text-red-600" /> Cancelled and reduced
+          <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{list.length}</span>
+        </CardTitle>
+        <span className="text-lg font-bold text-red-700">{rs(lost)}</span>
+      </CardHeader>
+      {r.error && <p className="p-4 text-sm text-red-600">{r.error}</p>}
+      <div className="divide-y divide-stone-100">
+        {r.loaded && !r.error && list.length === 0 && <p className="p-4 text-sm text-stone-500">No cancelled orders or reduced bills on this day.</p>}
+        {list.map((e) => (
+          <div key={e.id} className="flex items-start gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{e.place}</span>
+                <span className="text-sm text-stone-500">{e.billNo ? `#${e.billNo}` : ""}</span>
+                <Tag className="bg-red-100 text-red-800">{e.kind === "cancelled" ? "Cancelled" : "Reduced"}</Tag>
+                {e.printed && (
+                  <Tag className="bg-amber-100 text-amber-800">
+                    <Printer className="h-3.5 w-3.5" /> After bill was printed
+                  </Tag>
+                )}
+              </div>
+              <div className="text-sm">
+                {e.reason} · <b>{e.user}</b>
+                {e.byPin ? " (with owner PIN)" : ""} · {fmtDateTime(new Date(e.at))}
+              </div>
+              <div className="text-sm text-stone-500">Before: {e.items.map((l) => `${l.qty}× ${l.name}`).join(", ") || "no items"}</div>
+            </div>
+            <span className="whitespace-nowrap font-bold">{e.kind === "cancelled" ? rs(e.before) : `${rs(e.before)} → ${rs(e.after)}`}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }
 

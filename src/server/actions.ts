@@ -5,9 +5,12 @@
  */
 import bcrypt from "bcryptjs";
 import { q, tx } from "./db";
+import { backupNow, backupStatus } from "./backup";
+import { checkUpdates, startUpdate, type UpdateCheck } from "./update";
 import { AuthError, createSession, currentUser, destroySession, requireUser, toProfile } from "./auth";
-import { loadSettings, ORDER_COLS, toOrder } from "./mappers";
+import { cleanHour, loadSettings, ORDER_COLS, toOrder } from "./mappers";
 import { can } from "@/lib/perms";
+import { toRupees } from "@/lib/money";
 import { computePayment, subtotalOf, type PayInput } from "@/lib/payment";
 import { DEFAULT_MENU } from "@/lib/defaultMenu";
 import { DEFAULT_SETTINGS, type DailySummary, type Menu, type Order, type OrderLine, type Perms, type Role, type Settings, type UserProfile } from "@/lib/types";
@@ -31,10 +34,19 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
 
 class UserError extends AuthError {}
 
+/**
+ * Restaurant ka din raat 12 ke baad tak chal sakta hai (Settings: "Day ends at").
+ * Yeh SQL interval hai; ghanta loadSettings se 0-11 ka integer ban kar aata hai.
+ */
+async function dayShift(): Promise<string> {
+  return `interval '${(await loadSettings()).dayEndHour} hours'`;
+}
+
 /** Bill number YYMMDD-001, restarting at 1 every day, created inside the caller's transaction. */
 async function nextBillNo(c: import("pg").PoolClient): Promise<string> {
+  const sh = await dayShift();
   const n = await c.query(
-    `INSERT INTO bill_counters(day, last) VALUES (to_char(now(), 'YYMMDD'), 1)
+    `INSERT INTO bill_counters(day, last) VALUES (to_char(now() - ${sh}, 'YYMMDD'), 1)
      ON CONFLICT (day) DO UPDATE SET last = bill_counters.last + 1
      RETURNING day, last`,
   );
@@ -148,6 +160,7 @@ export async function saveSettings(s: Settings): Promise<Result<true>> {
       discountLimitType: s.discountLimitType === "pct" ? "pct" : "rs",
       discountLimitValue: Math.max(0, Math.round(Number(s.discountLimitValue) || 0)),
       paperWidth: s.paperWidth === 58 ? 58 : 80,
+      dayEndHour: cleanHour(s.dayEndHour),
     };
     await q("INSERT INTO settings(key, value, updated_at) VALUES ('main', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [clean]);
     return true as const;
@@ -164,11 +177,34 @@ export async function setOwnerPin(pin: string): Promise<Result<true>> {
   });
 }
 
-async function pinOk(pin: string | undefined): Promise<boolean | "unset"> {
+/** Owner PIN. Har user ki 5 ghalat koshishon par 15 minute lock; ginti transaction se bahar save hoti hai. */
+async function checkPin(u: UserProfile, pin: string | undefined): Promise<void> {
   const r = await q<{ value: { hash?: string } }>("SELECT value FROM settings WHERE key = 'pin'");
   const hash = r[0]?.value?.hash;
-  if (!hash) return "unset";
-  return !!pin && bcrypt.compare(pin, hash);
+  if (!hash) throw new UserError("The owner has not set a PIN yet (Settings).");
+  if (!pin) throw new UserError("The owner's PIN is required.");
+  // Compare se pehle ginti: ek saath bahut si koshishein bhi had se bahar na jayein
+  const t = await q(
+    `UPDATE users SET
+       pin_fails = CASE WHEN pin_locked_until IS NULL THEN pin_fails + 1 ELSE 1 END,
+       pin_locked_until = CASE WHEN pin_locked_until IS NULL AND pin_fails + 1 >= 5 THEN now() + interval '15 minutes' END
+     WHERE id = $1 AND (pin_locked_until IS NULL OR pin_locked_until <= now()) RETURNING id`,
+    [Number(u.uid)],
+  );
+  if (!t[0]) throw new UserError("Too many wrong PINs. Try again in 15 minutes.");
+  if (!(await bcrypt.compare(pin, hash))) throw new UserError("Wrong PIN.");
+  await q("UPDATE users SET pin_fails = 0, pin_locked_until = NULL WHERE id = $1", [Number(u.uid)]);
+}
+
+export type Approval = { reason: string; pin?: string };
+
+/** Print hue bill ko kam ya cancel karna: wajah hamesha, aur "Void" ki ijazat na ho to owner PIN. */
+async function approve(u: UserProfile, a: Approval | undefined, needPin: boolean): Promise<{ reason: string; byPin: boolean }> {
+  const reason = String(a?.reason ?? "").trim().slice(0, 300);
+  if (!reason) throw new UserError("A reason is required.");
+  const byPin = needPin && !can(u, "voidBill");
+  if (byPin) await checkPin(u, a?.pin);
+  return { reason, byPin };
 }
 
 /* ---------------- Menu ---------------- */
@@ -238,38 +274,116 @@ export async function createOrder(opts: { type: Order["type"]; table: number | n
     const dine = opts.type === "dine_in";
     if (dine && !opts.table) throw new UserError("Choose a table.");
     const rows = await q(
-      `INSERT INTO orders(type, table_id, table_name, items, subtotal, total, created_by, created_by_name)
-       VALUES ($1, $2, $3, $4, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
+      `INSERT INTO orders(type, table_id, table_name, items, subtotal, total, peak_subtotal, created_by, created_by_name)
+       VALUES ($1, $2, $3, $4, $5, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
       [dine ? "dine_in" : "takeaway", dine ? opts.table : null, dine ? opts.tableName : null, JSON.stringify(items), sub, Number(u.uid), u.name],
     );
     return toOrder(rows[0]);
   });
 }
 
-export async function setOrderItems(id: string, items: OrderLine[]): Promise<Result<Order>> {
+export async function setOrderItems(id: string, items: OrderLine[], approval?: Approval): Promise<Result<Order>> {
   return run(async () => {
-    await requireUser();
+    const u = await requireUser();
     const clean = cleanLines(items);
     const sub = subtotalOf(clean);
-    const rows = await q(`UPDATE orders SET items = $2, subtotal = $3, total = $3 WHERE id = $1 AND status = 'open' RETURNING ${ORDER_COLS}`, [id, JSON.stringify(clean), sub]);
-    if (!rows[0]) throw new UserError("This order is no longer open (already billed or cancelled).");
-    return toOrder(rows[0]);
+    return tx(async (c) => {
+      const order = await lockOpenOrder(c, id);
+      let floor = order.billFloor;
+      // Customer ko bill mil chuka hai: us raqam se neeche sirf ijazat se, aur record ke saath
+      if (floor != null && sub < floor) {
+        const ok = await approve(u, approval, true);
+        await logEvent(c, u, order, { kind: "reduced", before: floor, after: sub, ...ok });
+        floor = sub;
+      }
+      const up = await c.query(
+        `UPDATE orders SET items = $2, subtotal = $3, total = $3, bill_floor = $4, peak_subtotal = greatest(peak_subtotal, $3) WHERE id = $1 RETURNING ${ORDER_COLS}`,
+        [id, JSON.stringify(clean), sub, floor],
+      );
+      return toOrder(up.rows[0]);
+    });
   });
+}
+
+async function lockOpenOrder(c: import("pg").PoolClient, id: string): Promise<Order> {
+  const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+  if (!r.rows[0]) throw new UserError("Order not found.");
+  const order = toOrder(r.rows[0]);
+  if (order.status !== "open") throw new UserError("This order is no longer open (already billed or cancelled).");
+  return order;
+}
+
+async function logEvent(
+  c: import("pg").PoolClient,
+  u: UserProfile,
+  order: Order,
+  e: { kind: "cancelled" | "reduced"; before: number; after: number; reason: string; byPin: boolean },
+) {
+  await c.query(
+    `INSERT INTO order_events(order_id, kind, printed, amount_before, amount_after, items_before, reason, by_pin, user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [order.id, e.kind, !!order.billPrintedAt, e.before, e.after, JSON.stringify(order.items), e.reason, e.byPin, Number(u.uid)],
+  );
 }
 
 export async function moveOrderTable(id: string, table: number, tableName: string): Promise<Result<true>> {
   return run(async () => {
     await requireUser();
-    await q("UPDATE orders SET table_id = $2, table_name = $3 WHERE id = $1 AND status = 'open' AND type = 'dine_in'", [id, table, tableName]);
+    const r = await q("UPDATE orders SET table_id = $2, table_name = $3 WHERE id = $1 AND status = 'open' AND type = 'dine_in' RETURNING id", [id, table, tableName]);
+    if (!r[0]) throw new UserError("This order is no longer open (already billed or cancelled).");
     return true as const;
   });
 }
 
-export async function cancelOrder(id: string): Promise<Result<true>> {
+/** Wajah hamesha zaroori; bill print ho chuka ho to owner PIN (ya void ki ijazat) bhi. Har cancel ka record rehta hai. */
+export async function cancelOrder(id: string, approval: Approval): Promise<Result<true>> {
   return run(async () => {
-    await requireUser();
-    await q("UPDATE orders SET status = 'cancelled', closed_at = now() WHERE id = $1 AND status = 'open'", [id]);
-    return true as const;
+    const u = await requireUser();
+    return tx(async (c) => {
+      const order = await lockOpenOrder(c, id);
+      const ok = await approve(u, approval, !!order.billPrintedAt);
+      const peak = await c.query("SELECT peak_subtotal FROM orders WHERE id = $1", [id]);
+      await logEvent(c, u, order, { kind: "cancelled", before: Math.max(order.subtotal, Number(peak.rows[0].peak_subtotal)), after: 0, ...ok });
+      await c.query("UPDATE orders SET status = 'cancelled', closed_at = now(), closed_by = $2 WHERE id = $1", [id, Number(u.uid)]);
+      return true as const;
+    });
+  });
+}
+
+export type OrderEvent = {
+  id: string;
+  kind: "cancelled" | "reduced";
+  printed: boolean;
+  before: number;
+  after: number;
+  items: OrderLine[];
+  reason: string;
+  byPin: boolean;
+  user: string;
+  at: string;
+  billNo: string | null;
+  place: string;
+};
+
+/** Cancel hue orders aur print ke baad kam kiye gaye bills */
+export async function listOrderEvents(from: string, to: string): Promise<Result<OrderEvent[]>> {
+  return run(async () => {
+    const u = await requireUser();
+    if (!can(u, "reports") && !can(u, "bills")) throw new AuthError("You don't have permission for this");
+    const sh = await dayShift();
+    const rows = await q<{
+      id: string; kind: OrderEvent["kind"]; printed: boolean; amount_before: number; amount_after: number; items_before: OrderLine[];
+      reason: string; by_pin: boolean; user: string | null; created_at: Date; bill_no: string | null; type: string; table_name: string | null;
+    }>(
+      `SELECT e.id::text, e.kind, e.printed, e.amount_before, e.amount_after, e.items_before, e.reason, e.by_pin, u.name AS user, e.created_at, o.bill_no, o.type, o.table_name
+         FROM order_events e JOIN orders o ON o.id = e.order_id LEFT JOIN users u ON u.id = e.user_id
+        WHERE e.created_at >= $1::date + ${sh} AND e.created_at < $2::date + 1 + ${sh} ORDER BY e.created_at DESC LIMIT 1000`,
+      [from, to],
+    );
+    return rows.map((r) => ({
+      id: r.id, kind: r.kind, printed: r.printed, before: Number(r.amount_before), after: Number(r.amount_after), items: r.items_before, reason: r.reason,
+      byPin: r.by_pin, user: r.user ?? "", at: new Date(r.created_at).toISOString(), billNo: r.bill_no, place: r.type === "takeaway" ? "Takeaway" : `Table ${r.table_name ?? ""}`,
+    }));
   });
 }
 
@@ -292,9 +406,7 @@ export async function payOrder(id: string, input: PayInput & { pin?: string; cus
       if (calc.error) throw new UserError(calc.error);
       if (calc.credit > 0 && !can(u, "dues")) throw new UserError("You don't have permission to give Due (udhar).");
       if (calc.finalDiscount > 0 && calc.overLimit && !can(u, "discountNoLimit")) {
-        const ok = await pinOk(input.pin);
-        if (ok === "unset") throw new UserError("The owner has not set a PIN yet (Settings).");
-        if (!ok) throw new UserError("Wrong PIN.");
+        await checkPin(u, input.pin);
       }
       const customerId = calc.credit > 0 ? await dueCustomer(c, input.customer) : null;
       // Same number as the unpaid bill the customer already has, if one was printed
@@ -331,7 +443,7 @@ export async function printBill(id: string): Promise<Result<Order>> {
       if (order.items.length === 0) throw new UserError("The order has no items.");
       const billNo = order.billNo ?? (await nextBillNo(c));
       const up = await c.query(
-        `UPDATE orders SET bill_no = $2, bill_printed_at = now(), bill_printed_total = subtotal WHERE id = $1 RETURNING ${ORDER_COLS}`,
+        `UPDATE orders SET bill_no = $2, bill_printed_at = now(), bill_printed_total = subtotal, bill_floor = subtotal WHERE id = $1 RETURNING ${ORDER_COLS}`,
         [id, billNo],
       );
       return toOrder(up.rows[0]);
@@ -359,8 +471,9 @@ type SumRow = { day: string; bills: string; sales: string; dine: string; take: s
 
 /** Daily breakdown seedha orders table se (PostgreSQL ke liye yeh tez hai). */
 async function summaries(from: string, to: string): Promise<DailySummary[]> {
+  const sh = await dayShift();
   const base = await q<SumRow>(
-    `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day,
+    `SELECT to_char(closed_at - ${sh}, 'YYYY-MM-DD') AS day,
             count(*) FILTER (WHERE status = 'paid') AS bills,
             coalesce(sum(total) FILTER (WHERE status = 'paid'), 0) AS sales,
             coalesce(sum(total) FILTER (WHERE status = 'paid' AND type = 'dine_in'), 0) AS dine,
@@ -371,43 +484,43 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
             count(*) FILTER (WHERE status = 'void') AS voids,
             coalesce(sum(total) FILTER (WHERE status = 'void'), 0) AS void_total
        FROM orders
-      WHERE status IN ('paid', 'void') AND closed_at >= $1::date AND closed_at < $2::date + 1
+      WHERE status IN ('paid', 'void') AND closed_at >= $1::date + ${sh} AND closed_at < $2::date + 1 + ${sh}
       GROUP BY 1 ORDER BY 1`,
     [from, to],
   );
   const pays = await q<{ day: string; method: string; amount: string }>(
-    `SELECT to_char(o.closed_at, 'YYYY-MM-DD') AS day, p->>'method' AS method, sum((p->>'amount')::int) AS amount
+    `SELECT to_char(o.closed_at - ${sh}, 'YYYY-MM-DD') AS day, p->>'method' AS method, sum((p->>'amount')::int) AS amount
        FROM orders o, jsonb_array_elements(o.payments) p
-      WHERE o.status = 'paid' AND o.closed_at >= $1::date AND o.closed_at < $2::date + 1
+      WHERE o.status = 'paid' AND o.closed_at >= $1::date + ${sh} AND o.closed_at < $2::date + 1 + ${sh}
       GROUP BY 1, 2`,
     [from, to],
   );
   const methodBills = await q<{ day: string; cash_bills: string; online_bills: string }>(
-    `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day,
+    `SELECT to_char(closed_at - ${sh}, 'YYYY-MM-DD') AS day,
             count(*) FILTER (WHERE payments @> '[{"method":"cash"}]') AS cash_bills,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')) AS online_bills
-       FROM orders WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $2::date + 1 GROUP BY 1`,
+       FROM orders WHERE status = 'paid' AND closed_at >= $1::date + ${sh} AND closed_at < $2::date + 1 + ${sh} GROUP BY 1`,
     [from, to],
   );
   const change = await q<{ day: string; change: string }>(
-    `SELECT to_char(closed_at, 'YYYY-MM-DD') AS day, sum(change) AS change FROM orders
-      WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $2::date + 1 GROUP BY 1`,
+    `SELECT to_char(closed_at - ${sh}, 'YYYY-MM-DD') AS day, sum(change) AS change FROM orders
+      WHERE status = 'paid' AND closed_at >= $1::date + ${sh} AND closed_at < $2::date + 1 + ${sh} GROUP BY 1`,
     [from, to],
   );
   const items = await q<{ day: string; item_id: string; name: string; qty: string }>(
-    `SELECT to_char(o.closed_at, 'YYYY-MM-DD') AS day, l->>'itemId' AS item_id, max(l->>'name') AS name, sum((l->>'qty')::int) AS qty
+    `SELECT to_char(o.closed_at - ${sh}, 'YYYY-MM-DD') AS day, l->>'itemId' AS item_id, max(l->>'name') AS name, sum((l->>'qty')::int) AS qty
        FROM orders o, jsonb_array_elements(o.items) l
-      WHERE o.status = 'paid' AND o.closed_at >= $1::date AND o.closed_at < $2::date + 1
+      WHERE o.status = 'paid' AND o.closed_at >= $1::date + ${sh} AND o.closed_at < $2::date + 1 + ${sh}
       GROUP BY 1, 2`,
     [from, to],
   );
   // Purane bills (jin par lagat save nahi) ke liye menu ki maujooda lagat
   const costs = await q<{ day: string; cost: string }>(
-    `SELECT to_char(o.closed_at, 'YYYY-MM-DD') AS day,
+    `SELECT to_char(o.closed_at - ${sh}, 'YYYY-MM-DD') AS day,
             sum(coalesce(o.items_cost, (SELECT coalesce(sum((l->>'qty')::int * coalesce(m.cost, 0)), 0)
                                           FROM jsonb_array_elements(o.items) l LEFT JOIN menu_items m ON m.id = l->>'itemId'))) AS cost
        FROM orders o
-      WHERE o.status = 'paid' AND o.closed_at >= $1::date AND o.closed_at < $2::date + 1
+      WHERE o.status = 'paid' AND o.closed_at >= $1::date + ${sh} AND o.closed_at < $2::date + 1 + ${sh}
       GROUP BY 1`,
     [from, to],
   );
@@ -417,10 +530,10 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
   );
   // Purane udhar ki wasooli, jis din paise mile
   const dueRec = await q<{ day: string; cash: string; online: string }>(
-    `SELECT to_char(created_at, 'YYYY-MM-DD') AS day,
+    `SELECT to_char(created_at - ${sh}, 'YYYY-MM-DD') AS day,
             coalesce(sum(amount) FILTER (WHERE method = 'cash'), 0) AS cash,
             coalesce(sum(amount) FILTER (WHERE method = 'online'), 0) AS online
-       FROM due_payments WHERE created_at >= $1::date AND created_at < $2::date + 1 GROUP BY 1`,
+       FROM due_payments WHERE created_at >= $1::date + ${sh} AND created_at < $2::date + 1 + ${sh} GROUP BY 1`,
     [from, to],
   );
   // Jis din sirf kharcha ya udhar ki wasooli hui (sale nahi), woh din bhi aaye
@@ -479,21 +592,23 @@ export async function getSummaryRange(from: string, to: string): Promise<Result<
 
 export type HourRow = { hour: number; bills: number; sales: number; cash: number; online: number; due: number };
 
-/** Ek din ki sale ghante ke hisaab se (Cash / Online / Udhar alag) */
+/** Ek din ki sale ghante ke hisaab se (Cash / Online / Udhar alag). Raat 12 ke baad ke ghante 24, 25… hote hain. */
 export async function getHourly(day: string): Promise<Result<HourRow[]>> {
   return run(async () => {
     const u = await requireUser();
     if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("You don't have permission for this");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError("Invalid date.");
+    const sh = await dayShift();
+    const end = (await loadSettings()).dayEndHour;
     const rows = await q<{ hour: number; bills: string; sales: string; cash: string; online: string; due: string }>(
-      `SELECT extract(hour FROM closed_at)::int AS hour,
+      `SELECT extract(hour FROM closed_at - ${sh})::int + ${end} AS hour,
               count(*) AS bills,
               coalesce(sum(total), 0) AS sales,
               coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' = 'cash') - change), 0) AS cash,
               coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')), 0) AS online,
               coalesce(sum(due_amount), 0) AS due
          FROM orders
-        WHERE status = 'paid' AND closed_at >= $1::date AND closed_at < $1::date + 1
+        WHERE status = 'paid' AND closed_at >= $1::date + ${sh} AND closed_at < $1::date + 1 + ${sh}
         GROUP BY 1 ORDER BY 1`,
       [day],
     );
@@ -506,10 +621,11 @@ export async function listBills(opts: { from: string; to: string; status: "paid"
     const u = await requireUser();
     if (!can(u, "reports") && !can(u, "bills")) throw new AuthError("You don't have permission for this");
     const statuses = opts.status === "all" ? ["paid", "void"] : [opts.status];
+    const sh = await dayShift();
     const lim = Math.min(Math.max(1, opts.limit), 5000);
     const rows = await q(
       `SELECT ${ORDER_COLS} FROM orders
-        WHERE status = ANY($1) AND closed_at >= $2::date AND closed_at < $3::date + 1
+        WHERE status = ANY($1) AND closed_at >= $2::date + ${sh} AND closed_at < $3::date + 1 + ${sh}
         ORDER BY closed_at DESC OFFSET $4 LIMIT $5`,
       [statuses, opts.from, opts.to, Math.max(0, opts.offset), lim],
     );
@@ -566,31 +682,31 @@ export async function updateUser(uid: string, patch: { name: string; role: Role;
 /** "Aaj" ki tareekh server (restaurant) ke waqt ke hisaab se */
 export async function getToday(): Promise<Result<string>> {
   return run(async () => {
-    const r = await q<{ d: string }>("SELECT to_char(now(), 'YYYY-MM-DD') AS d");
+    const r = await q<{ d: string }>(`SELECT to_char(now() - ${await dayShift()}, 'YYYY-MM-DD') AS d`);
     return r[0].d;
   });
 }
 
 /* ---------------- Expenses ---------------- */
 
-export type Expense = { id: string; day: string; category: string; note: string; amount: number; createdBy: string; createdAt: string };
+export type Expense = { id: string; day: string; category: string; note: string; amount: number; fromCash: boolean; createdBy: string; createdAt: string };
 
 export async function listExpenses(from: string, to: string): Promise<Result<Expense[]>> {
   return run(async () => {
     const u = await requireUser();
     if (!can(u, "expenses") && !can(u, "dashboard")) throw new AuthError("You don't have permission for this");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Invalid date.");
-    const rows = await q<{ id: string; day: string; category: string; note: string; amount: number; by: string | null; created_at: Date }>(
-      `SELECT e.id::text, to_char(e.day, 'YYYY-MM-DD') AS day, e.category, e.note, e.amount, u.name AS by, e.created_at
+    const rows = await q<{ id: string; day: string; category: string; note: string; amount: number; from_cash: boolean; by: string | null; created_at: Date }>(
+      `SELECT e.id::text, to_char(e.day, 'YYYY-MM-DD') AS day, e.category, e.note, e.amount, e.from_cash, u.name AS by, e.created_at
          FROM expenses e LEFT JOIN users u ON u.id = e.created_by
         WHERE e.day >= $1::date AND e.day <= $2::date ORDER BY e.day DESC, e.created_at DESC`,
       [from, to],
     );
-    return rows.map((r) => ({ id: r.id, day: r.day, category: r.category, note: r.note, amount: Number(r.amount), createdBy: r.by ?? "", createdAt: new Date(r.created_at).toISOString() }));
+    return rows.map((r) => ({ id: r.id, day: r.day, category: r.category, note: r.note, amount: Number(r.amount), fromCash: r.from_cash, createdBy: r.by ?? "", createdAt: new Date(r.created_at).toISOString() }));
   });
 }
 
-export async function addExpense(input: { day: string; category: string; note: string; amount: number }): Promise<Result<true>> {
+export async function addExpense(input: { day: string; category: string; note: string; amount: number; fromCash: boolean }): Promise<Result<true>> {
   return run(async () => {
     const u = await requireUser("expenses");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UserError("Invalid date.");
@@ -598,12 +714,13 @@ export async function addExpense(input: { day: string; category: string; note: s
     if (amount <= 0) throw new UserError("Enter the amount.");
     const category = String(input.category || "").trim().slice(0, 60);
     if (!category) throw new UserError("Choose a type of expense.");
-    await q("INSERT INTO expenses(day, category, note, amount, created_by) VALUES ($1, $2, $3, $4, $5)", [
+    await q("INSERT INTO expenses(day, category, note, amount, created_by, from_cash) VALUES ($1, $2, $3, $4, $5, $6)", [
       input.day,
       category,
       String(input.note || "").trim().slice(0, 200),
       amount,
       Number(u.uid),
+      input.fromCash !== false,
     ]);
     return true as const;
   });
@@ -614,7 +731,7 @@ export async function deleteExpense(id: string): Promise<Result<true>> {
     const u = await requireUser("expenses");
     // Staff sirf apna aaj ka kharcha hata sakta hai; maalik koi bhi
     const r = await q<{ created_by: number | null; today: boolean }>(
-      "SELECT created_by, day = (now())::date AS today FROM expenses WHERE id = $1",
+      `SELECT created_by, day = (now() - ${await dayShift()})::date AS today FROM expenses WHERE id = $1`,
       [id],
     );
     if (!r[0]) throw new UserError("Expense not found.");
@@ -755,6 +872,115 @@ export async function deleteDuePayment(id: string): Promise<Result<true>> {
     await requireUser("owner");
     const r = await q("DELETE FROM due_payments WHERE id = $1 RETURNING id", [id]);
     if (!r[0]) throw new UserError("Payment not found.");
+    return true as const;
+  });
+}
+
+/* ---------------- Cash closing (galla) ---------------- */
+
+export type CashFigures = { cashSales: number; dueCash: number; expenses: number };
+export type CashClosing = CashFigures & { day: string; opening: number; taken: number; expected: number; counted: number; note: string; by: string; at: string };
+
+async function cashFigures(day: string): Promise<CashFigures> {
+  const s = (await summaries(day, day))[0];
+  const e = await q<{ amount: string }>("SELECT coalesce(sum(amount), 0) AS amount FROM expenses WHERE day = $1::date AND from_cash", [day]);
+  return { cashSales: s?.cash ?? 0, dueCash: s?.dueReceivedCash ?? 0, expenses: Number(e[0].amount) };
+}
+
+async function closings(where: string, params: unknown[]): Promise<CashClosing[]> {
+  const rows = await q<{
+    day: string; opening: number; cash_sales: number; due_cash: number; expenses: number; taken: number; expected: number; counted: number; note: string; by: string | null; closed_at: Date;
+  }>(
+    `SELECT to_char(k.day, 'YYYY-MM-DD') AS day, k.opening, k.cash_sales, k.due_cash, k.expenses, k.taken, k.expected, k.counted, k.note, u.name AS by, k.closed_at
+       FROM cash_closings k LEFT JOIN users u ON u.id = k.closed_by ${where}`,
+    params,
+  );
+  return rows.map((r) => ({
+    day: r.day, opening: r.opening, cashSales: r.cash_sales, dueCash: r.due_cash, expenses: r.expenses, taken: r.taken, expected: r.expected, counted: r.counted,
+    note: r.note, by: r.by ?? "", at: new Date(r.closed_at).toISOString(),
+  }));
+}
+
+/** Staff ko ginti save karne se pehle hisaab nahi dikhta (figures null), taake woh asal ginti likhe. */
+export async function getClosing(day: string): Promise<Result<{ saved: CashClosing | null; figures: CashFigures | null; history: CashClosing[] }>> {
+  return run(async () => {
+    const u = await requireUser("closing");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError("Invalid date.");
+    const saved = (await closings("WHERE k.day = $1::date", [day]))[0] ?? null;
+    const owner = u.role === "owner";
+    return {
+      saved,
+      figures: owner || saved ? await cashFigures(day) : null,
+      history: owner ? await closings("ORDER BY k.day DESC LIMIT 30", []) : [],
+    };
+  });
+}
+
+export async function saveClosing(input: { day: string; opening: number; taken: number; counted: number; note: string }): Promise<Result<true>> {
+  return run(async () => {
+    const u = await requireUser("closing");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UserError("Invalid date.");
+    const owner = u.role === "owner";
+    const ok = await q<{ past: boolean; recent: boolean }>(
+      `SELECT $1::date <= d AS past, $1::date >= d - 1 AS recent FROM (SELECT (now() - ${await dayShift()})::date AS d) t`,
+      [input.day],
+    );
+    if (!ok[0].past) throw new UserError("This day has not started yet.");
+    if (!owner && !ok[0].recent) throw new UserError("Only the owner can close an older day.");
+    const [opening, taken, counted] = [input.opening, input.taken, input.counted].map((n) => Math.max(0, toRupees(n)));
+    const f = await cashFigures(input.day);
+    const expected = opening + f.cashSales + f.dueCash - f.expenses - taken;
+    const r = await q(
+      `INSERT INTO cash_closings AS k (day, opening, cash_sales, due_cash, expenses, taken, expected, counted, note, closed_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (day) DO UPDATE SET opening = $2, cash_sales = $3, due_cash = $4, expenses = $5, taken = $6, expected = $7, counted = $8, note = $9, closed_by = $10, closed_at = now()
+         WHERE $11 RETURNING k.day`,
+      [input.day, opening, f.cashSales, f.dueCash, f.expenses, taken, expected, counted, String(input.note ?? "").trim().slice(0, 300), Number(u.uid), owner],
+    );
+    if (!r[0]) throw new UserError("This day is already closed. Only the owner can change it.");
+    return true as const;
+  });
+}
+
+/* ---------------- Backup ---------------- */
+
+export type BackupStatus = { last: string | null; error: string | null; copyDir: string | null };
+
+export async function getBackupStatus(): Promise<Result<BackupStatus>> {
+  return run(async () => {
+    await requireUser("settings");
+    return backupStatus();
+  });
+}
+
+export async function runBackup(): Promise<Result<BackupStatus>> {
+  return run(async () => {
+    await requireUser("settings");
+    await backupNow();
+    return backupStatus();
+  });
+}
+
+/* ---------------- App update (GitHub) ---------------- */
+
+export async function checkForUpdates(): Promise<Result<UpdateCheck>> {
+  return run(async () => {
+    await requireUser("owner");
+    return checkUpdates();
+  });
+}
+
+/** Pehle backup; backup na bane to update nahi */
+export async function startAppUpdate(): Promise<Result<true>> {
+  return run(async () => {
+    await requireUser("owner");
+    const c = await checkUpdates();
+    if (c.blocked) throw new UserError(c.blocked);
+    if (!c.updates.length) throw new UserError("The app is already up to date.");
+    await backupNow();
+    const b = await backupStatus();
+    if (b.error) throw new UserError(`Backup failed, so the update was not started: ${b.error}`);
+    startUpdate();
     return true as const;
   });
 }

@@ -41,6 +41,7 @@ function Expenses() {
   const [category, setCategory] = useState(TYPES[0].name);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [fromCash, setFromCash] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -58,11 +59,12 @@ function Expenses() {
     e.preventDefault();
     if (!toRupees(amount)) return;
     setBusy(true);
-    const r = await call(() => addExpense({ day, category, note, amount: toRupees(amount) }));
+    const r = await call(() => addExpense({ day, category, note, amount: toRupees(amount), fromCash }));
     setBusy(false);
     if (!r.ok) return showError(r.error);
     setAmount("");
     setNote("");
+    setFromCash(true);
     load();
   }
 
@@ -134,6 +136,9 @@ function Expenses() {
                 <Label htmlFor="exp-note">Note (optional)</Label>
                 <Input id="exp-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. chicken 10 kg" />
               </div>
+              <label className="flex items-center gap-2 text-sm text-stone-700">
+                <input type="checkbox" checked={fromCash} onChange={(e) => setFromCash(e.target.checked)} /> Paid from the cash drawer
+              </label>
               <Button type="submit" className="w-full" size="lg" disabled={busy || !toRupees(amount)}>
                 <Plus /> Add expense
               </Button>
@@ -167,6 +172,7 @@ function Expenses() {
                     <div className="font-semibold">{x.category}</div>
                     <div className="truncate text-sm text-stone-500">
                       {x.note ? `${x.note} · ` : ""}
+                      {x.fromCash ? "" : "Not from drawer · "}
                       {x.createdBy} · {fmtDateTime(new Date(x.createdAt)).slice(11)}
                     </div>
                   </div>

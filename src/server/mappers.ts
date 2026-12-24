@@ -4,7 +4,7 @@ import { q } from "./db";
 
 export const ORDER_COLS = `id, bill_no, type, table_id, table_name, status, items, subtotal, discount, short_paid, total,
   payments, received, change, created_at, closed_at, created_by, created_by_name, closed_by, void_reason, voided_at, voided_by,
-  bill_printed_at, bill_printed_total, due_amount, due_customer_id,
+  bill_printed_at, bill_printed_total, bill_floor, due_amount, due_customer_id,
   (SELECT cu.name FROM customers cu WHERE cu.id = orders.due_customer_id) AS due_customer_name`;
 
 type Row = Record<string, unknown>;
@@ -16,6 +16,7 @@ export function toOrder(r: Row): Order {
     billNo: (r.bill_no as string) ?? null,
     billPrintedAt: iso(r.bill_printed_at),
     billPrintedTotal: r.bill_printed_total == null ? null : Number(r.bill_printed_total),
+    billFloor: r.bill_floor == null ? null : Number(r.bill_floor),
     type: r.type as Order["type"],
     table: (r.table_id as number) ?? null,
     tableName: (r.table_name as string) ?? null,
@@ -42,7 +43,14 @@ export function toOrder(r: Row): Order {
   };
 }
 
+/** "Day ends at": 0 (raat 12) se 11 tak */
+export function cleanHour(v: unknown): number {
+  const n = Math.trunc(Number(v));
+  return n >= 0 && n <= 11 ? n : 0;
+}
+
 export async function loadSettings(): Promise<Settings> {
   const rows = await q<{ value: Partial<Settings> }>("SELECT value FROM settings WHERE key = 'main'");
-  return { ...DEFAULT_SETTINGS, ...(rows[0]?.value ?? {}) };
+  const s = { ...DEFAULT_SETTINGS, ...(rows[0]?.value ?? {}) };
+  return { ...s, dayEndHour: cleanHour(s.dayEndHour) };
 }

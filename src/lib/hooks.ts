@@ -45,12 +45,18 @@ export async function call<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> 
 export function usePoll<T>(fetcher: () => Promise<Result<T>>, key: string, intervalMs: number) {
   const [state, setState] = useState<{ key: string; data: T | null; loaded: boolean; error: string | null }>({ key, data: null, loaded: false, error: null });
   const fetcherRef = useRef(fetcher);
+  const keyRef = useRef(key);
+  // setData ke baad, us se pehle mangwaya hua purana jawab phenk diya jata hai
+  const version = useRef(0);
   useEffect(() => {
     fetcherRef.current = fetcher;
+    keyRef.current = key;
   });
 
   const refresh = useCallback(async () => {
+    const v = version.current;
     const r = await call(() => fetcherRef.current());
+    if (keyRef.current !== key || version.current !== v) return;
     setState((p) => (r.ok ? { key, data: r.data, loaded: true, error: null } : { ...p, key, loaded: true, error: r.error }));
   }, [key]);
 
@@ -72,7 +78,14 @@ export function usePoll<T>(fetcher: () => Promise<Result<T>>, key: string, inter
     };
   }, [refresh, intervalMs]);
 
-  const setData = useCallback((d: T) => setState({ key, data: d, loaded: true, error: null }), [key]);
+  /** forKey: abhi abhi bane hue order ka data, jis ki key agle render me lagegi */
+  const setData = useCallback(
+    (d: T, forKey: string = key) => {
+      version.current++;
+      setState({ key: forKey, data: d, loaded: true, error: null });
+    },
+    [key],
+  );
   const fresh = state.key === key;
   return { data: fresh ? state.data : null, loaded: fresh && state.loaded, error: fresh ? state.error : null, refresh, setData };
 }
@@ -94,7 +107,9 @@ export function useOpenOrders(): { orders: Order[]; loaded: boolean; refresh: ()
 
 export function useOrder(id: string | null) {
   const r = usePoll(() => (id ? getOrder(id) : Promise.resolve({ ok: true as const, data: null })), `order:${id}`, 3000);
-  return { order: r.data ?? null, loaded: !id || r.loaded, refresh: r.refresh, setOrder: r.setData as (o: Order) => void };
+  const { setData } = r;
+  const setOrder = useCallback((o: Order) => setData(o, `order:${o.id}`), [setData]);
+  return { order: r.data ?? null, loaded: !id || r.loaded, refresh: r.refresh, setOrder };
 }
 
 /** Har kuch der baad naya waqt (render me Date.now() na bulana pade) */

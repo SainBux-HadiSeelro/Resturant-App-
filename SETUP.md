@@ -32,6 +32,22 @@ This PC must be on, and the phone on the same WiFi. Open `http://<this-PC's-IP>:
    ```
    Close all Chrome windows before using it. For a 58mm printer, choose 58mm paper in Settings.
 
+## Updating
+1. Push the new code to GitHub (branch `main`).
+2. On the restaurant PC, log in as the owner, open **Settings > App update**, press **Check for updates**, then **Update now**. The PC needs internet only for this.
+
+The app makes a backup, builds the new version while it keeps running, restarts for about a minute, and the open screens reload by themselves. If anything fails, it goes back to the old version and Settings shows what went wrong (the full log is in `.update\update.log`).
+
+The restaurant PC needs Git, and this folder must be a clone of the GitHub repository. Do not edit the code on the restaurant PC: the update stops if the PC has changes that are not on GitHub.
+
+By hand instead: `git pull`, `npm install`, `npm run db:migrate`, `npm run build`, then restart.
+
 ## Backup
-Run `backup-restaurant.bat` every week. The file is created in the `backups\` folder; also copy it to a USB drive or Google Drive.
+A backup is made by itself every day while Restaurant POS is running, in the `backups\` folder (the newest 60 are kept). Settings shows when the last one was made and has a "Back up now" button; `backup-restaurant.bat` still works too.
+
+For a second copy on a USB drive or in a Google Drive folder, add this to `.env` and restart the app (the folder must already exist):
+```
+BACKUP_COPY_DIR=E:\restaurant-backups
+```
+
 To restore: `pg_restore -d "<DATABASE_URL>" -c backups\<file>.backup`

@@ -12,7 +12,7 @@ import { mergeSummaries, useSummaryRange } from "@/lib/summaryHooks";
 import { useMenu, useSettings, useToday } from "@/lib/hooks";
 import { listBills } from "@/server/actions";
 import { call } from "@/lib/hooks";
-import { addDays, dayKey, fmtDateTime } from "@/lib/dates";
+import { addDays, dayKey, fmtDateTime, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
 import { exportBillsPdf, exportSummaryPdf } from "@/lib/pdf";
 import type { Order } from "@/lib/types";
@@ -30,8 +30,13 @@ export default function ReportsPage() {
 
 function Reports() {
   const today = useToday();
-  const [from, setFrom] = useState(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
-  const [to, setTo] = useState(today);
+  const t = parseDayKey(today);
+  const monthStart = dayKey(new Date(t.getFullYear(), t.getMonth(), 1));
+  // Khali = is mahine ke shuru se aaj tak (aaj ki tareekh server se aati hai)
+  const [fromInput, setFrom] = useState("");
+  const [toInput, setTo] = useState("");
+  const from = fromInput || monthStart;
+  const to = toInput || today;
   const [tab, setTab] = useState<"summary" | "bills">("summary");
   const { settings } = useSettings();
   const { menu } = useMenu();
@@ -42,13 +47,12 @@ function Reports() {
 
   const presets: [string, () => void][] = [
     ["Today", () => (setFrom(today), setTo(today))],
-    ["Yesterday", () => { const y = dayKey(addDays(new Date(), -1)); setFrom(y); setTo(y); }],
-    ["7 days", () => (setFrom(dayKey(addDays(new Date(), -6))), setTo(today))],
-    ["This month", () => (setFrom(dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1))), setTo(today))],
+    ["Yesterday", () => { const y = dayKey(addDays(t, -1)); setFrom(y); setTo(y); }],
+    ["7 days", () => (setFrom(dayKey(addDays(t, -6))), setTo(today))],
+    ["This month", () => (setFrom(monthStart), setTo(today))],
     ["Last month", () => {
-      const n = new Date();
-      setFrom(dayKey(new Date(n.getFullYear(), n.getMonth() - 1, 1)));
-      setTo(dayKey(new Date(n.getFullYear(), n.getMonth(), 0)));
+      setFrom(dayKey(new Date(t.getFullYear(), t.getMonth() - 1, 1)));
+      setTo(dayKey(new Date(t.getFullYear(), t.getMonth(), 0)));
     }],
   ];
 

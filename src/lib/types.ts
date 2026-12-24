@@ -7,9 +7,10 @@ export const PERMISSIONS = {
   bills: "Bills screen (see every bill, print duplicate copy)",
   expenses: "Expenses (add daily expenses)",
   dues: "Dues / udhar (give credit on a bill, receive payments)",
+  closing: "Cash closing (count the cash drawer at day end)",
   menu: "Edit menu and prices",
   settings: "Edit settings (name, tables, discount limit)",
-  voidBill: "Void printed bills",
+  voidBill: "Void, cancel or reduce printed bills (no PIN)",
   discountNoLimit: "Discount above limit (no PIN)",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
@@ -53,6 +54,8 @@ export interface Settings {
   discountLimitType: "rs" | "pct";
   discountLimitValue: number;
   paperWidth: 80 | 58;
+  /** Din kitne baje khatam hota hai: 0 = raat 12, 3 = subah 3 baje */
+  dayEndHour: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   discountLimitType: "rs",
   discountLimitValue: 200,
   paperWidth: 80,
+  dayEndHour: 0,
 };
 
 export type PayMethod = "cash" | "online" | "card" | "jazzcash" | "easypaisa";
@@ -100,6 +104,8 @@ export interface Order {
   billPrintedAt: string | null;
   /** Subtotal on that printed bill, to detect changes after printing */
   billPrintedTotal: number | null;
+  /** Is raqam se neeche jaane ke liye wajah aur ijazat chahiye (null = bill print nahi hua) */
+  billFloor: number | null;
   type: "dine_in" | "takeaway";
   table: number | null;
   tableName: string | null;

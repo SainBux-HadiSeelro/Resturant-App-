@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRightLeft, Printer, Receipt, ShoppingBag, TriangleAlert, Utensils, XCircle } from "lucide-react";
 import { useMenu, useOpenOrders, useOrder, useSettings } from "@/lib/hooks";
-import { cancelOrder, createOrder, moveOrderTable, printBill, setOrderItems } from "@/server/actions";
+import { cancelOrder, createOrder, getOrder, moveOrderTable, printBill, setOrderItems, type Approval } from "@/server/actions";
+import { ApprovalForm } from "@/components/ApprovalForm";
+import { can } from "@/lib/perms";
+import { rs } from "@/lib/money";
+import { subtotalOf } from "@/lib/payment";
 import { Receipt as ReceiptView } from "@/components/Receipt";
 import { call } from "@/lib/hooks";
 import { showError } from "@/lib/toast";
@@ -23,13 +27,16 @@ export default function OrderPage() {
   );
 }
 
-/** Har naye table/order par screen ki state saaf */
+/** Har naye table/order par screen ki state saaf. Isi screen par bana order (URL me id aane par) wohi screen rakhta hai. */
 function Keyed() {
   const params = useSearchParams();
-  return <OrderScreen key={params.toString()} />;
+  const url = params.toString();
+  const [made, setMade] = useState<{ id: string; key: string } | null>(null);
+  const key = made && params.get("id") === made.id ? made.key : url;
+  return <OrderScreen key={key} onCreated={(id) => setMade({ id, key })} />;
 }
 
-function OrderScreen() {
+function OrderScreen({ onCreated }: { onCreated: (id: string) => void }) {
   const params = useSearchParams();
   const router = useRouter();
   const profile = useProfile();
@@ -51,6 +58,8 @@ function OrderScreen() {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const pending = useRef(0);
   const creating = useRef(false);
+  const idRef = useRef<string | null>(null);
+  const [reduceTo, setReduceTo] = useState<OrderLine[] | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [printing, setPrinting] = useState<Order | null>(null);
@@ -75,7 +84,7 @@ function OrderScreen() {
 
   // Table par pehle se open order ho to wohi kholo
   useEffect(() => {
-    if (orderId || tableParam == null || !openLoaded) return;
+    if (orderId || creating.current || idRef.current || tableParam == null || !openLoaded) return;
     const existing = openOrders.find((o) => o.type === "dine_in" && o.table === tableParam);
     if (existing) router.replace(`/order/?id=${existing.id}`);
   }, [orderId, tableParam, openOrders, openLoaded, router]);
@@ -98,36 +107,65 @@ function OrderScreen() {
   const title = type === "takeaway" ? "Takeaway" : `Table ${order?.tableName ?? tableDef?.name ?? table ?? "?"}`;
   const editable = !order || order.status === "open";
 
+  /** Server par save, tarteeb se. Nakaam ho to server wali list wapas aati hai, taake ghalat items na dikhte rahein. */
+  function save(id: string, approval?: Approval): Promise<string | null> {
+    pending.current++;
+    const job = queue.current.then(async () => {
+      const r = await call(() => setOrderItems(id, linesRef.current, approval));
+      pending.current--;
+      if (pending.current === 0) {
+        if (r.ok) {
+          linesRef.current = r.data.items;
+          setOrder(r.data);
+        } else {
+          const fresh = await call(() => getOrder(id));
+          if (pending.current === 0 && fresh.ok && fresh.data) {
+            linesRef.current = fresh.data.items;
+            setOrder(fresh.data);
+          }
+        }
+        if (pending.current === 0) setLocalLines(null);
+      }
+      return r.ok ? null : r.error;
+    });
+    queue.current = job;
+    return job;
+  }
+
   function change(next: OrderLine[]) {
     if (!profile || !editable) return;
+    const id = idRef.current ?? orderId;
+    // Customer ko is se zyada ka bill diya ja chuka hai: pehle wajah aur ijazat
+    if (id && order?.billFloor != null && subtotalOf(next) < order.billFloor) {
+      setReduceTo(next);
+      return;
+    }
     linesRef.current = next;
     setLocalLines(next);
-    if (orderId) {
-      pending.current++;
-      const id = orderId;
-      queue.current = queue.current.then(async () => {
-        const r = await call(() => setOrderItems(id, linesRef.current));
-        pending.current--;
-        if (!r.ok) showError(r.error);
-        else if (pending.current === 0) {
-          setOrder(r.data);
-          setLocalLines(null);
-        }
-      });
+    if (id) {
+      save(id).then((e) => e && showError(e));
     } else if (next.length > 0 && !creating.current) {
       creating.current = true;
       queue.current = queue.current.then(async () => {
+        const sent = linesRef.current;
         const r = await call(() =>
-          createOrder({ type, table: type === "dine_in" ? table : null, tableName: type === "dine_in" ? (tableDef?.name ?? String(table)) : null, items: linesRef.current }),
+          createOrder({ type, table: type === "dine_in" ? table : null, tableName: type === "dine_in" ? (tableDef?.name ?? String(table)) : null, items: sent }),
         );
         creating.current = false;
         if (!r.ok) {
+          linesRef.current = [];
+          setLocalLines(null);
           showError(r.error);
           refreshOpen();
           return;
         }
+        idRef.current = r.data.id;
         setCreatedId(r.data.id);
         setOrder(r.data);
+        // Order bante waqt jo aur items dabaye gaye woh bhi save hon
+        if (linesRef.current !== sent) save(r.data.id).then((e) => e && showError(e));
+        else setLocalLines(null);
+        onCreated(r.data.id);
         router.replace(`/order/?id=${r.data.id}`);
       });
     }
@@ -206,7 +244,11 @@ function OrderScreen() {
           <Button variant="outline" size="lg" className="whitespace-nowrap px-3 text-base" disabled={!order || lines.length === 0 || printBusy} onClick={printCustomerBill} title="Print an unpaid bill for the customer">
             <Printer className="h-5 w-5" /> {order?.billPrintedAt ? "Reprint bill" : "Print bill"}
           </Button>
-          <Button size="lg" className="whitespace-nowrap px-3" disabled={!order || lines.length === 0} onClick={() => order && router.push(`/bill/?id=${order.id}`)}>
+          <Button size="lg" className="whitespace-nowrap px-3" disabled={!order || lines.length === 0} onClick={async () => {
+              if (!order) return;
+              await queue.current;
+              router.push(`/bill/?id=${order.id}`);
+            }}>
             <Receipt className="h-5 w-5" /> Payment
           </Button>
         </div>
@@ -226,7 +268,12 @@ function OrderScreen() {
               key={t.id}
               variant="outline"
               onClick={() => {
-                if (order) call(() => moveOrderTable(order.id, t.id, t.name)).then(() => refreshOrder());
+                if (order)
+                  call(() => moveOrderTable(order.id, t.id, t.name)).then((r) => {
+                    if (!r.ok) showError(r.error);
+                    refreshOrder();
+                    refreshOpen();
+                  });
                 setMoveOpen(false);
               }}
             >
@@ -238,22 +285,47 @@ function OrderScreen() {
       </Dialog>
 
       <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel this order?">
-        <p className="mb-4 text-stone-600">This order will be closed and will not count as a sale. Only do this if the customer took nothing.</p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setCancelOpen(false)}>
-            No
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              if (order) call(() => cancelOrder(order.id));
+        {order && (
+          <ApprovalForm
+            text={
+              order.billPrintedAt
+                ? `Bill ${order.billNo} (${rs(order.billPrintedTotal ?? 0)}) was already given to the customer. The owner will see this cancel.`
+                : "This order will be closed and will not count as a sale. Only do this if the customer took nothing. The owner will see this cancel."
+            }
+            needPin={!!order.billPrintedAt && !can(profile, "voidBill")}
+            reasons={["Customer left", "Wrong table", "Entered by mistake"]}
+            submitLabel="Yes, cancel"
+            onCancel={() => setCancelOpen(false)}
+            onSubmit={async (a) => {
+              await queue.current;
+              const r = await call(() => cancelOrder(order.id, a));
+              if (!r.ok) return r.error;
               setCancelOpen(false);
               router.push(type === "takeaway" ? "/takeaway/" : "/tables/");
+              return null;
             }}
-          >
-            Yes, cancel
-          </Button>
-        </div>
+          />
+        )}
+      </Dialog>
+
+      <Dialog open={!!reduceTo} onClose={() => setReduceTo(null)} title="Reduce a printed bill?">
+        {order && reduceTo && (
+          <ApprovalForm
+            text={`The customer was given a bill of ${rs(order.billFloor ?? 0)}. This change makes it ${rs(subtotalOf(reduceTo))}. The owner will see this change.`}
+            needPin={!can(profile, "voidBill")}
+            reasons={["Item returned", "Entered by mistake", "Item not available"]}
+            submitLabel="Reduce bill"
+            onCancel={() => setReduceTo(null)}
+            onSubmit={async (a) => {
+              await queue.current;
+              linesRef.current = reduceTo;
+              setLocalLines(reduceTo);
+              const error = await save(order.id, a);
+              if (!error) setReduceTo(null);
+              return error;
+            }}
+          />
+        )}
       </Dialog>
     </div>
   );

@@ -4,6 +4,8 @@ import { AlertTriangle, BadgePercent, KeyRound, LayoutGrid, Plus, Settings as Se
 import { PageTitle } from "@/components/PageHeader";
 import { saveSettings, setOwnerPin } from "@/server/actions";
 import { call, useOpenOrders, useSettings } from "@/lib/hooks";
+import { BackupCard } from "@/components/BackupCard";
+import { UpdateCard } from "@/components/UpdateCard";
 import { RequirePerm } from "@/components/AppShell";
 import { useProfile } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -76,9 +78,12 @@ function SettingsForm() {
       <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
         <AlertTriangle className="h-5 w-5 shrink-0" />
         <div>
-          <b>All data is stored in PostgreSQL on this PC.</b> Run <code>backup-restaurant.bat</code> every week and keep the backup on a USB drive or elsewhere.
+          <b>All data is stored in PostgreSQL on this PC.</b> Keep a copy of the backups on a USB drive or elsewhere, in case this PC breaks.
         </div>
       </div>
+
+      <BackupCard />
+      {profile?.role === "owner" && <UpdateCard />}
 
       <Card>
         <CardHeader>
@@ -103,6 +108,15 @@ function SettingsForm() {
               <option value={80}>80mm</option>
               <option value={58}>58mm</option>
             </Select>
+          </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="day-end">Day ends at</Label>
+            <Select id="day-end" value={s.dayEndHour} onChange={(e) => set("dayEndHour", Number(e.target.value))}>
+              {[0, 1, 2, 3, 4, 5, 6].map((h) => (
+                <option key={h} value={h}>{h === 0 ? "12 midnight" : `${h} am`}</option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-stone-500">If you stay open after midnight, choose a time after closing. Sales until then count in the day before. This also regroups old reports.</p>
           </div>
           <div className="sm:col-span-2">
             <Label>Bill footer</Label>

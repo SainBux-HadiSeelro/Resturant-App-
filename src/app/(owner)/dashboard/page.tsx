@@ -11,6 +11,8 @@ import {
   YAxis,
 } from "recharts";
 import { RequirePerm } from "@/components/AppShell";
+import { BackupWarning } from "@/components/BackupCard";
+import { useProfile } from "@/components/AuthProvider";
 import { Stat } from "@/components/Stat";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +21,7 @@ import {
   mergeSummaries,
   useSummaryRange,
 } from "@/lib/summaryHooks";
-import { useMenu, useOpenOrders, usePoll, useToday } from "@/lib/hooks";
+import { useMenu, useOpenOrders, usePoll, useSettings, useToday } from "@/lib/hooks";
 import { getDueTotal, getHourly, type HourRow } from "@/server/actions";
 import { addDays, dayKey, fmtDay, parseDayKey } from "@/lib/dates";
 import { num, rs } from "@/lib/money";
@@ -191,25 +193,29 @@ function PaymentTowers({
   );
 }
 
-function hourLabel(h: number) {
+/** Raat 12 ke baad ke ghante 24, 25… aate hain (din der se khatam ho to) */
+function hourLabel(hour: number) {
+  const h = hour % 24;
   const ampm = h < 12 ? "am" : "pm";
   return `${h % 12 || 12}${ampm}`;
 }
 
 /** Din ki sale har ghante ki (Cash + Online stacked) */
-function HourlyChart({ day, label }: { day: string; label: string }) {
+function HourlyChart({ day, label, isToday }: { day: string; label: string; isToday: boolean }) {
+  const end = useSettings().settings.dayEndHour;
   const cc = useChartColors();
   const r = usePoll(() => getHourly(day), `hourly:${day}`, 10000);
   const rows = r.data ?? [];
   const byHour = new Map(rows.map((x) => [x.hour, x]));
-  const nowH = new Date().getHours();
+  const clock = new Date().getHours();
+  const nowH = clock < end ? clock + 24 : clock;
   const first = rows.length
     ? Math.min(rows[0].hour, nowH)
-    : Math.max(0, nowH - 6);
+    : Math.max(end, nowH - 6);
   const last = rows.length
-    ? Math.max(rows[rows.length - 1].hour, day === dayKey() ? nowH : 0)
+    ? Math.max(rows[rows.length - 1].hour, isToday ? nowH : 0)
     : nowH;
-  const start = Math.max(0, Math.min(first, last - 7));
+  const start = Math.max(end, Math.min(first, last - 7));
   const data = [] as {
     label: string;
     cash: number;
@@ -217,7 +223,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
     due: number;
     bills: number;
   }[];
-  for (let h = start; h <= Math.max(last, start + 7) && h < 24; h++) {
+  for (let h = start; h <= Math.max(last, start + 7) && h < 24 + end; h++) {
     const x = byHour.get(h);
     data.push({
       label: hourLabel(h),
@@ -250,7 +256,7 @@ function HourlyChart({ day, label }: { day: string; label: string }) {
         {best && (
           <span className="ml-auto flex items-center gap-1 rounded-full bg-orange-50 px-3 py-1 font-medium text-orange-700">
             <Flame className="h-4 w-4" /> Busiest: {hourLabel(best.hour)}–
-            {hourLabel((best.hour + 1) % 24)} ({rs(best.sales)})
+            {hourLabel(best.hour + 1)} ({rs(best.sales)})
           </span>
         )}
       </div>
@@ -333,6 +339,7 @@ export default function DashboardPage() {
 
 function Dashboard() {
   const cc = useChartColors();
+  const profile = useProfile();
   const today = useToday();
   const [period, setPeriod] = useState<PeriodKey>("today");
   const ranges = periodRanges(today);
@@ -388,6 +395,7 @@ function Dashboard() {
         title={PERIODS[period].title}
         sub={periodLabel(ranges[period])}
       />
+      {profile?.role === "owner" && <BackupWarning />}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {(Object.keys(PERIODS) as PeriodKey[]).map((k) => {
@@ -618,6 +626,7 @@ function Dashboard() {
                 key={days}
                 day={days === 0 ? dayKey(addDays(parseDayKey(today), -1)) : today}
                 label={days === 0 ? "yesterday" : "today"}
+                isToday={days === 1}
               />
             ) : (
               <>
