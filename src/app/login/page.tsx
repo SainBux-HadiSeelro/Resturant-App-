@@ -80,6 +80,9 @@ export default function LoginPage() {
           )}
         </CardContent>
       </Card>
+      <Link href="/developer/" className="fixed bottom-3 right-4 text-xs text-stone-400 hover:text-stone-600 hover:underline">
+        Developer
+      </Link>
     </div>
   );
 }

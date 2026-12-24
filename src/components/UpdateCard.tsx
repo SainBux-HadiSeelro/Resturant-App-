@@ -18,8 +18,8 @@ async function readStatus(): Promise<UpdateStatus | null | "down"> {
   }
 }
 
-/** Settings (sirf maalik): GitHub par naya code ho to ek button se update */
-export function UpdateCard() {
+/** Developer screen: GitHub par naya code ho to ek button se update */
+export function UpdateCard({ autoCheck }: { autoCheck?: boolean }) {
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [checking, setChecking] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -29,14 +29,16 @@ export function UpdateCard() {
   const [watching, setWatching] = useState(false);
   const started = useRef<string | null>(null);
 
-  // Pichhla update abhi chal raha ho (ya fail hua ho) to dikhao
+  // Pichhla update abhi chal raha ho (ya fail hua ho) to dikhao; warna khulte hi GitHub check
   useEffect(() => {
     readStatus().then((s) => {
       if (s && s !== "down" && (s.state === "running" || s.state === "failed")) {
         setStatus(s);
-        if (s.state === "running") setWatching(true);
+        if (s.state === "running") return setWatching(true);
       }
+      if (autoCheck) doCheck();
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -49,7 +51,12 @@ export function UpdateCard() {
       setStatus(s);
       if (s.state !== "running") {
         setWatching(false);
-        if (s.state === "done") setTimeout(() => location.reload(), 1500);
+        if (s.state === "done")
+          setTimeout(() => {
+            // Developer screen is reload par lock na ho
+            (window as { __devKeep?: boolean }).__devKeep = true;
+            location.reload();
+          }, 1500);
       }
     }, 2000);
     return () => clearInterval(t);

@@ -21,7 +21,7 @@ Setup steps: **[SETUP.md](SETUP.md)**
 | `/reports` | Owner + permission | Date range, daily breakdown, items sold, bills list (50 per page), PDF export |
 | `/menu` | Owner + permission | Add/edit/delete items and categories, active/inactive, Excel (CSV) import/export |
 | `/settings` | Owner + permission | Name/address/phone/footer, tables, discount limit, owner PIN, 80/58mm paper |
-| Settings > App update | Owner only | Gets new code from GitHub and updates the app with one button (`scripts/update.mjs`) |
+| `/developer` | Developer code only | Gets new code from GitHub and updates the app with one button (`scripts/update.mjs`). Code set with `npm run dev:code` |
 | `/users` | Owner only | Staff accounts (username + password), per-user permissions, disable, reset password |
 
 ## Business rules in the code

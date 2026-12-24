@@ -144,6 +144,11 @@ function Sidebar({ items, pathname, profile, rail, onNavigate }: { items: NavIte
         })}
       </nav>
       <div className="shrink-0 space-y-2 border-t border-stone-200 p-3">
+        {profile.role === "owner" && (
+          <Link href="/developer/" onClick={onNavigate} className={cn("block text-xs text-stone-400 hover:text-stone-600 hover:underline", rail && "hidden lg:block")}>
+            Developer
+          </Link>
+        )}
         <div className={cn("flex", row)}>
           <SyncBadge labelClass={rail ? "hidden lg:inline" : undefined} />
         </div>

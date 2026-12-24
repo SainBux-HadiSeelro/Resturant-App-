@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { q, tx } from "./db";
 import { backupNow, backupStatus } from "./backup";
 import { checkUpdates, startUpdate, type UpdateCheck } from "./update";
+import { DevError, devCodeSet, devLogin, devLogout, isDev, requireDev } from "./developer";
 import { AuthError, createSession, currentUser, destroySession, requireUser, toProfile } from "./auth";
 import { cleanHour, loadSettings, ORDER_COLS, toOrder } from "./mappers";
 import { can } from "@/lib/perms";
@@ -21,7 +22,7 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, data: await fn() };
   } catch (e) {
-    if (e instanceof AuthError) return { ok: false, error: e.message };
+    if (e instanceof AuthError || e instanceof DevError) return { ok: false, error: e.message };
     const msg = (e as Error).message ?? String(e);
     console.error("[action]", msg);
     if (msg.includes("orders_one_open_per_table")) return { ok: false, error: "This table already has an open order." };
@@ -961,11 +962,28 @@ export async function runBackup(): Promise<Result<BackupStatus>> {
   });
 }
 
-/* ---------------- App update (GitHub) ---------------- */
+/* ---------------- Developer screen ---------------- */
+
+export async function devStatus(): Promise<{ codeSet: boolean; open: boolean }> {
+  return { codeSet: devCodeSet(), open: await isDev() };
+}
+
+export async function enterDeveloper(code: string): Promise<Result<true>> {
+  return run(async () => {
+    await devLogin(String(code ?? ""));
+    return true as const;
+  });
+}
+
+export async function leaveDeveloper(): Promise<void> {
+  await devLogout();
+}
+
+/* ---------------- App update (GitHub): sirf developer ---------------- */
 
 export async function checkForUpdates(): Promise<Result<UpdateCheck>> {
   return run(async () => {
-    await requireUser("owner");
+    await requireDev();
     return checkUpdates();
   });
 }
@@ -973,7 +991,7 @@ export async function checkForUpdates(): Promise<Result<UpdateCheck>> {
 /** Pehle backup; backup na bane to update nahi */
 export async function startAppUpdate(): Promise<Result<true>> {
   return run(async () => {
-    await requireUser("owner");
+    await requireDev();
     const c = await checkUpdates();
     if (c.blocked) throw new UserError(c.blocked);
     if (!c.updates.length) throw new UserError("The app is already up to date.");

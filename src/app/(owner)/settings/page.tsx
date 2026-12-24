@@ -5,7 +5,6 @@ import { PageTitle } from "@/components/PageHeader";
 import { saveSettings, setOwnerPin } from "@/server/actions";
 import { call, useOpenOrders, useSettings } from "@/lib/hooks";
 import { BackupCard } from "@/components/BackupCard";
-import { UpdateCard } from "@/components/UpdateCard";
 import { RequirePerm } from "@/components/AppShell";
 import { useProfile } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -83,7 +82,6 @@ function SettingsForm() {
       </div>
 
       <BackupCard />
-      {profile?.role === "owner" && <UpdateCard />}
 
       <Card>
         <CardHeader>

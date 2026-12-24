@@ -34,7 +34,9 @@ This PC must be on, and the phone on the same WiFi. Open `http://<this-PC's-IP>:
 
 ## Updating
 1. Push the new code to GitHub (branch `main`).
-2. On the restaurant PC, log in as the owner, open **Settings > App update**, press **Check for updates**, then **Update now**. The PC needs internet only for this.
+2. On the restaurant PC, open the **Developer** screen (link at the bottom of the login page and of the owner's sidebar, or `http://localhost:3002/developer`), enter the developer code, press **Check for updates**, then **Update now**. The PC needs internet only for this.
+
+The developer code is set once on the restaurant PC with `npm run dev:code` (at least 6 characters). Only its hash is kept, in `.env`, never on GitHub; the owner cannot see or change it from the app. Run the command again to change it. 5 wrong codes lock the screen for 15 minutes. The screen locks itself as soon as you leave it (back, another screen, closing or refreshing the tab), and after 2 hours.
 
 The app makes a backup, builds the new version while it keeps running, restarts for about a minute, and the open screens reload by themselves. If anything fails, it goes back to the old version and Settings shows what went wrong (the full log is in `.update\update.log`).
 
