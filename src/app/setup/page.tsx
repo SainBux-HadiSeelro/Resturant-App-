@@ -56,7 +56,7 @@ export default function SetupPage() {
             <h1 className="text-2xl font-bold tracking-tight text-stone-900">First-time setup</h1>
           </div>
           {status === "checking" && <p className="text-stone-500">Checking…</p>}
-          {status === "error" && <p className="text-red-600">Cannot reach the database. Is PostgreSQL running and is DATABASE_URL in .env correct?</p>}
+          {status === "error" && <p className="text-red-600">Cannot open the database. Run npm run db:migrate once, and check the Turso settings in .env.</p>}
           {status === "done" && (
             <p className="text-stone-600">
               The owner account already exists.{" "}

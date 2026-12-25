@@ -2,50 +2,45 @@
  * Roz ka khudkar backup: server chalte hi, phir har ghante dekhta hai ke aaj ka backup bana ya nahi.
  * .env me BACKUP_COPY_DIR ho (USB ya Google Drive ka folder) to ek copy wahan bhi.
  */
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
+import { copyTo } from "./db";
 
-const run = promisify(execFile);
 const KEEP = 60;
-const AUTO = /^auto-\d{8}-\d{6}\.backup$/;
-const ANY = /\.backup$/;
+const AUTO = /^auto-\d{8}-\d{6}\.db$/;
+const ANY = /\.db$/;
 
 type State = { error: string | null; running: Promise<void> | null; timer?: ReturnType<typeof setInterval> };
 const g = globalThis as unknown as { __posBackup?: State };
 const state = () => (g.__posBackup ??= { error: null, running: null });
 const dir = () => process.env.BACKUP_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "backups");
 
-async function pgDump(): Promise<string> {
-  if (process.env.PG_BIN) return path.join(process.env.PG_BIN, "pg_dump");
-  const root = "C:\\Program Files\\PostgreSQL";
-  const versions = await fs.readdir(root).catch(() => [] as string[]);
-  const newest = versions.filter((v) => /^\d+/.test(v)).sort((a, b) => parseFloat(b) - parseFloat(a))[0];
-  return newest ? path.join(root, newest, "bin", "pg_dump.exe") : "pg_dump";
-}
-
 async function prune(folder: string) {
-  const old = (await fs.readdir(folder)).filter((f) => AUTO.test(f)).sort().reverse().slice(KEEP);
-  for (const f of old) await fs.unlink(path.join(folder, f));
+  const old = (await fs.readdir(folder)).filter((f) => AUTO.test(f)).sort((a, b) => b.slice(5, 20).localeCompare(a.slice(5, 20))).slice(KEEP);
+  for (const f of old) {
+    await fs.unlink(path.join(folder, f));
+    await fs.rm(path.join(folder, `${f}-wal`), { force: true });
+  }
 }
 
 async function make() {
-  const url = new URL(process.env.DATABASE_URL ?? "");
-  // Password command line par nahi, sirf environment me
-  const password = decodeURIComponent(url.password);
-  url.password = "";
   const p = (n: number) => String(n).padStart(2, "0");
   const d = new Date();
-  const name = `auto-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.backup`;
+  const name = `auto-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.db`;
   await fs.mkdir(dir(), { recursive: true });
   const file = path.join(dir(), name);
   const tmp = `${file}.tmp`;
   try {
-    await run(await pgDump(), ["-w", "-F", "c", "-f", tmp, "-d", url.toString()], { env: { ...process.env, PGPASSWORD: password }, windowsHide: true });
+    // Database ki saaf copy (ek hi file, isi waqt ki), chalti app ko roke baghair
+    await copyTo(tmp);
     await fs.rename(tmp, file);
+    // Copy ki WAL file khali ho to hata do; data ho to saath rakho
+    const wal = await fs.stat(`${tmp}-wal`).catch(() => null);
+    if (wal && wal.size === 0) await fs.rm(`${tmp}-wal`, { force: true });
+    else if (wal) await fs.rename(`${tmp}-wal`, `${file}-wal`);
   } catch (e) {
     await fs.rm(tmp, { force: true });
+    await fs.rm(`${tmp}-wal`, { force: true });
     throw e;
   }
   await prune(dir());

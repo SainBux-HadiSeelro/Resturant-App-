@@ -1,8 +1,8 @@
 # Restaurant POS
 
-A restaurant point-of-sale that runs on one Windows PC, like the Mandi App: a Next.js server with a local PostgreSQL database. No internet and no monthly cost. The owner can watch live sales from a phone on the same WiFi.
+A restaurant point-of-sale that runs on one Windows PC: a Next.js server with a local Turso (SQLite) database file. Billing works without internet; with Turso Cloud set up, data is also synced to the cloud whenever there is internet. The owner can watch live sales from a phone on the same WiFi, or from anywhere through the read-only online website (`POS_CLOUD=1`, e.g. on Vercel) that reads from Turso Cloud.
 
-**Stack:** Next.js 16 (App Router, server actions) + TypeScript · PostgreSQL (`pg`, plain SQL) · bcrypt login + session cookie · Tailwind CSS · Recharts · jsPDF
+**Stack:** Next.js 16 (App Router, server actions) + TypeScript · Turso (`@tursodatabase/sync`, plain SQL, offline-first sync to Turso Cloud) · bcrypt login + session cookie · Tailwind CSS · Recharts · jsPDF
 
 Setup steps: **[SETUP.md](SETUP.md)**
 
@@ -40,8 +40,9 @@ Setup steps: **[SETUP.md](SETUP.md)**
 ## Folders
 
 ```
-db/migrations/      PostgreSQL tables (npm run db:migrate)
-src/server/         db.ts, auth.ts, actions.ts (the whole backend)
+db/migrations/      Turso/SQLite tables (npm run db:migrate)
+src/server/         db.ts (database + cloud sync), time.ts, auth.ts, actions.ts (the whole backend)
+data/               restaurant.db (not in Git)
 src/app/(cashier)/  tables, order, takeaway, bill
 src/app/(owner)/    dashboard, reports, menu, settings, users
 src/app/login, setup

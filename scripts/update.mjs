@@ -47,7 +47,13 @@ async function run(cmd, args, opts = {}) {
   }
 }
 const git = (...args) => run("git", args, { env: GIT_ENV, timeout: 120000 });
-const npm = (...args) => run("npm", args, { shell: true, timeout: 900000 });
+// App ka NODE_ENV=production yahan na aaye: warna npm build ke packages (Tailwind, TypeScript) hata deta hai
+const npmEnv = () => {
+  const env = { ...process.env };
+  delete env.NODE_ENV;
+  return env;
+};
+const npm = (...args) => run("npm", [...args, "--include=dev"], { shell: true, env: npmEnv(), timeout: 900000 });
 const node = (args, env = {}) => run(process.execPath, args, { env: { ...process.env, ...env }, timeout: 900000 });
 
 function port() {
@@ -71,16 +77,44 @@ async function serverUp(p, seconds) {
   }
   return false;
 }
-async function rename(a, b) {
+/** Folder khali/khatam karo; Windows folder ko hi na hatane de to khali folder reh jata hai (theek hai) */
+function clear(d) {
+  try {
+    fs.rmSync(d, { recursive: true, force: true });
+  } catch {
+    for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) fs.rmSync(path.join(d, f), { recursive: true, force: true });
+  }
+}
+async function renameRetry(a, b, tries) {
   for (let i = 0; ; i++) {
     try {
       return fs.renameSync(a, b);
     } catch (e) {
       // Band hui app ki files Windows thori der pakre rakhta hai
-      if (i >= 30) throw e;
+      if (i >= tries) throw e;
       await sleep(500);
     }
   }
+}
+/**
+ * Folder a ki jagah b. Windows kabhi folder ko hi pakre rakhta hai (andar ki files khuli hoti hain):
+ * tab folder ke bajaye us ke andar ki har cheez le jate hain.
+ */
+async function rename(a, b) {
+  const empty = (d) => !fs.existsSync(d) || fs.readdirSync(d).length === 0;
+  if (!fs.existsSync(b)) {
+    try {
+      return await renameRetry(a, b, 10);
+    } catch (e) {
+      log(`(could not rename ${a} to ${b}: ${e.code}; moving its contents instead)`);
+    }
+  }
+  if (!empty(b)) throw new Error(`${b} is not empty`);
+  fs.mkdirSync(b, { recursive: true });
+  for (const f of fs.readdirSync(a)) await renameRetry(path.join(a, f), path.join(b, f), 20);
+  try {
+    fs.rmdirSync(a);
+  } catch {}
 }
 async function stopServer(p) {
   if (serverPid) {
@@ -122,7 +156,7 @@ async function rollback(reason) {
   try {
     if (swapped) {
       await stopServer(p).catch((e) => log(e.message));
-      fs.rmSync(NEW, { recursive: true, force: true });
+      clear(NEW);
       await rename(".next", NEW);
       await rename(PREV, ".next");
       stopped = true;
@@ -174,7 +208,7 @@ try {
   }
 
   step("Building the new version (the app keeps running)");
-  fs.rmSync(NEW, { recursive: true, force: true });
+  clear(NEW);
   await node(["node_modules/next/dist/bin/next", "build"], { NEXT_DIST_DIR: NEW });
   // Build kabhi kabhi tsconfig.json badal deta hai: agla update "code changes" par na ruke
   if (await git("status", "--porcelain", "--untracked-files=no")) await git("checkout", "--", ".");
@@ -187,7 +221,7 @@ try {
   step("Updating the database");
   await node(["scripts/migrate.mjs"]);
 
-  fs.rmSync(PREV, { recursive: true, force: true });
+  clear(PREV);
   if (fs.existsSync(".next")) await rename(".next", PREV);
   await rename(NEW, ".next");
   swapped = true;

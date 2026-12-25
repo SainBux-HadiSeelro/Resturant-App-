@@ -1,15 +1,17 @@
 "use server";
 /**
  * Saare server actions. Har action login aur ijazat server par check karta hai.
- * Data PostgreSQL me isi PC par rehta hai; internet ki zaroorat nahi.
+ * Data Turso (SQLite) me isi PC par rehta hai; internet ki zaroorat nahi. Internet ho to Turso Cloud se sync.
  */
 import bcrypt from "bcryptjs";
-import { q, tx } from "./db";
+import { randomUUID } from "node:crypto";
+import { afterRollback, CLOUD, cloudWrite, NOW, nowPlus, q, ReadOnlyError, syncStatus, tx, type Tx } from "./db";
+import { addDays, businessDay, daySql, hourSql, span } from "./time";
 import { backupNow, backupStatus } from "./backup";
 import { checkUpdates, startUpdate, type UpdateCheck } from "./update";
 import { DevError, devCodeSet, devLogin, devLogout, isDev, requireDev } from "./developer";
 import { AuthError, createSession, currentUser, destroySession, requireUser, toProfile } from "./auth";
-import { cleanHour, loadSettings, ORDER_COLS, toOrder } from "./mappers";
+import { cleanHour, json, loadSettings, ORDER_COLS, toOrder } from "./mappers";
 import { can } from "@/lib/perms";
 import { toRupees } from "@/lib/money";
 import { computePayment, subtotalOf, type PayInput } from "@/lib/payment";
@@ -22,13 +24,13 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, data: await fn() };
   } catch (e) {
-    if (e instanceof AuthError || e instanceof DevError) return { ok: false, error: e.message };
+    if (e instanceof AuthError || e instanceof DevError || e instanceof ReadOnlyError) return { ok: false, error: e.message };
     const msg = (e as Error).message ?? String(e);
     console.error("[action]", msg);
-    if (msg.includes("orders_one_open_per_table")) return { ok: false, error: "This table already has an open order." };
-    if (msg.includes("users_username_key")) return { ok: false, error: "This username is already taken." };
-    if (msg.includes("customers_phone_key")) return { ok: false, error: "This phone number already belongs to another customer." };
-    if (msg.includes("ECONNREFUSED")) return { ok: false, error: "Cannot reach the database (is PostgreSQL running?)." };
+    if (msg.includes("orders.table_id")) return { ok: false, error: "This table already has an open order." };
+    if (msg.includes("users.username")) return { ok: false, error: "This username is already taken." };
+    if (msg.includes("customers.phone")) return { ok: false, error: "This phone number already belongs to another customer." };
+    if (msg.includes("Cannot open the database") || msg.includes("First start needs internet")) return { ok: false, error: msg };
     return { ok: false, error: msg };
   }
 }
@@ -37,19 +39,20 @@ class UserError extends AuthError {}
 
 /**
  * Restaurant ka din raat 12 ke baad tak chal sakta hai (Settings: "Day ends at").
- * Yeh SQL interval hai; ghanta loadSettings se 0-11 ka integer ban kar aata hai.
+ * Ghanta loadSettings se 0-11 ka integer ban kar aata hai.
  */
-async function dayShift(): Promise<string> {
-  return `interval '${(await loadSettings()).dayEndHour} hours'`;
+async function dayEnd(): Promise<number> {
+  return (await loadSettings()).dayEndHour;
 }
 
 /** Bill number YYMMDD-001, restarting at 1 every day, created inside the caller's transaction. */
-async function nextBillNo(c: import("pg").PoolClient): Promise<string> {
-  const sh = await dayShift();
-  const n = await c.query(
-    `INSERT INTO bill_counters(day, last) VALUES (to_char(now() - ${sh}, 'YYMMDD'), 1)
+async function nextBillNo(c: Tx): Promise<string> {
+  const day = businessDay(await dayEnd()).replace(/-/g, "").slice(2);
+  const n = await c.query<{ day: string; last: number }>(
+    `INSERT INTO bill_counters(day, last) VALUES ($1, 1)
      ON CONFLICT (day) DO UPDATE SET last = bill_counters.last + 1
      RETURNING day, last`,
+    [day],
   );
   return `${n.rows[0].day}-${String(n.rows[0].last).padStart(3, "0")}`;
 }
@@ -77,6 +80,7 @@ export async function getMe(): Promise<UserProfile | null> {
 }
 
 export async function needsSetup(): Promise<boolean> {
+  if (CLOUD) return false;
   const r = await q<{ n: string }>("SELECT count(*) AS n FROM users WHERE role = 'owner'");
   return Number(r[0].n) === 0;
 }
@@ -84,17 +88,18 @@ export async function needsSetup(): Promise<boolean> {
 export async function login(username: string, password: string): Promise<Result<UserProfile>> {
   return run(async () => {
     const rows = await q<{ id: number; name: string; username: string; role: Role; active: boolean; perms: Perms; password_hash: string; locked: boolean }>(
-      "SELECT *, (locked_until IS NOT NULL AND locked_until > now()) AS locked FROM users WHERE lower(username) = lower($1)",
+      `SELECT *, (locked_until IS NOT NULL AND locked_until > ${NOW}) AS locked FROM users WHERE lower(username) = lower($1)`,
       [username.trim()],
     );
     const u = rows[0];
     if (!u) throw new UserError("Wrong username or password.");
+    if (CLOUD) return cloudLogin(u, password);
     if (u.locked) throw new UserError("Too many failed attempts. Try again in 15 minutes.");
     if (!u.active) throw new UserError("This account is disabled. Please contact the owner.");
     if (!(await bcrypt.compare(password, u.password_hash))) {
       await q(
         `UPDATE users SET failed_logins = failed_logins + 1,
-           locked_until = CASE WHEN failed_logins + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END
+           locked_until = CASE WHEN failed_logins + 1 >= 5 THEN ${nowPlus("+15 minutes")} ELSE locked_until END
          WHERE id = $1`,
         [u.id],
       );
@@ -103,6 +108,45 @@ export async function login(username: string, password: string): Promise<Result<
     await q("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1", [u.id]);
     await createSession(u.id);
     return toProfile(u);
+  });
+}
+
+/** Online website ka login: wohi username/password, ghalat koshishon ki ginti alag table me */
+async function cloudLogin(u: { id: number; name: string; username: string; role: Role; active: boolean; perms: Perms; password_hash: string; locked: boolean }, password: string): Promise<UserProfile> {
+  const key = u.username.toLowerCase();
+  const g = await q<{ locked: number }>(`SELECT (locked_until IS NOT NULL AND locked_until > ${NOW}) AS locked FROM cloud_logins WHERE username = $1`, [key]);
+  if (u.locked || g[0]?.locked) throw new UserError("Too many failed attempts. Try again in 15 minutes.");
+  if (!u.active) throw new UserError("This account is disabled. Please contact the owner.");
+  if (!(await bcrypt.compare(password, u.password_hash))) {
+    await cloudWrite(
+      `INSERT INTO cloud_logins(username, fails) VALUES ($1, 1)
+       ON CONFLICT (username) DO UPDATE SET fails = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE fails + 1 END,
+         locked_until = CASE WHEN locked_until IS NULL AND fails + 1 >= 5 THEN ${nowPlus("+15 minutes")} END`,
+      [key],
+    );
+    throw new UserError("Wrong username or password.");
+  }
+  const p = toProfile(u);
+  if (p.role !== "owner" && !(["dashboard", "reports", "bills", "dues", "expenses"] as const).some((x) => can(p, x)))
+    throw new UserError("This account cannot use the online view.");
+  if (g[0]) await cloudWrite("DELETE FROM cloud_logins WHERE username = $1", [key]);
+  await createSession(u.id);
+  return p;
+}
+
+/** Online website hai ya restaurant ka PC (login se pehle bhi) */
+export async function isCloudView(): Promise<boolean> {
+  return CLOUD;
+}
+
+export type CloudInfo = { cloud: boolean; pcSeen: string | null; pulled: string | null };
+
+/** Online website: restaurant ka PC aakhri dafa kab online tha */
+export async function getCloudInfo(): Promise<Result<CloudInfo>> {
+  return run(async () => {
+    await requireUser();
+    const r = await q<{ value: string }>("SELECT value FROM settings WHERE key = 'heartbeat'");
+    return { cloud: CLOUD, pcSeen: json<{ at?: string }>(r[0]?.value, {}).at ?? null, pulled: (await syncStatus()).lastPull };
   });
 }
 
@@ -117,23 +161,23 @@ export async function setupOwner(input: { restaurant: string; name: string; user
     if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username must be 3-30 characters (a-z, 0-9, . _ -).");
     const hash = await bcrypt.hash(input.password, 10);
     const id = await tx(async (c) => {
-      await c.query("LOCK TABLE users IN EXCLUSIVE MODE");
+      // Saari queries ek ek kar ke chalti hain, is liye do maalik ek saath nahi ban sakte
       const n = await c.query("SELECT 1 FROM users WHERE role = 'owner'");
       if (n.rowCount) throw new UserError("The owner account already exists.");
-      const r = await c.query("INSERT INTO users(name, username, password_hash, role) VALUES ($1, $2, $3, 'owner') RETURNING id", [
+      const r = await c.query<{ id: number }>("INSERT INTO users(name, username, password_hash, role) VALUES ($1, $2, $3, 'owner') RETURNING id", [
         input.name.trim() || "Owner",
         input.username.trim(),
         hash,
       ]);
       const settings: Settings = { ...DEFAULT_SETTINGS, name: input.restaurant.trim() || DEFAULT_SETTINGS.name };
-      await c.query("INSERT INTO settings(key, value) VALUES ('main', $1) ON CONFLICT (key) DO NOTHING", [settings]);
+      await c.query("INSERT INTO settings(key, value) VALUES ('main', $1) ON CONFLICT (key) DO NOTHING", [JSON.stringify(settings)]);
       const cats = await c.query("SELECT 1 FROM menu_items LIMIT 1");
       if (!cats.rowCount) {
         for (const [i, name] of DEFAULT_MENU.categories.entries()) await c.query("INSERT INTO menu_categories(name, sort) VALUES ($1, $2) ON CONFLICT DO NOTHING", [name, i]);
         for (const [i, it] of DEFAULT_MENU.items.entries())
           await c.query("INSERT INTO menu_items(id, name, category, price, active, sort) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", [it.id, it.name, it.category, it.price, it.active, i]);
       }
-      return r.rows[0].id as number;
+      return Number(r.rows[0].id);
     });
     await createSession(id);
     return (await currentUser())!;
@@ -163,7 +207,7 @@ export async function saveSettings(s: Settings): Promise<Result<true>> {
       paperWidth: s.paperWidth === 58 ? 58 : 80,
       dayEndHour: cleanHour(s.dayEndHour),
     };
-    await q("INSERT INTO settings(key, value, updated_at) VALUES ('main', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [clean]);
+    await q(`INSERT INTO settings(key, value, updated_at) VALUES ('main', $1, ${NOW}) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = ${NOW}`, [JSON.stringify(clean)]);
     return true as const;
   });
 }
@@ -173,27 +217,33 @@ export async function setOwnerPin(pin: string): Promise<Result<true>> {
     await requireUser("owner");
     if (!/^\d{4,8}$/.test(pin)) throw new UserError("PIN must be 4 to 8 digits.");
     const hash = await bcrypt.hash(pin, 10);
-    await q("INSERT INTO settings(key, value, updated_at) VALUES ('pin', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [{ hash }]);
+    await q(`INSERT INTO settings(key, value, updated_at) VALUES ('pin', $1, ${NOW}) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = ${NOW}`, [JSON.stringify({ hash })]);
     return true as const;
   });
 }
 
-/** Owner PIN. Har user ki 5 ghalat koshishon par 15 minute lock; ginti transaction se bahar save hoti hai. */
+/** Owner PIN. Har user ki 5 ghalat koshishon par 15 minute lock; transaction fail ho tab bhi ginti save rehti hai. */
 async function checkPin(u: UserProfile, pin: string | undefined): Promise<void> {
-  const r = await q<{ value: { hash?: string } }>("SELECT value FROM settings WHERE key = 'pin'");
-  const hash = r[0]?.value?.hash;
+  const r = await q<{ value: string }>("SELECT value FROM settings WHERE key = 'pin'");
+  const hash = json<{ hash?: string }>(r[0]?.value, {}).hash;
   if (!hash) throw new UserError("The owner has not set a PIN yet (Settings).");
   if (!pin) throw new UserError("The owner's PIN is required.");
   // Compare se pehle ginti: ek saath bahut si koshishein bhi had se bahar na jayein
-  const t = await q(
-    `UPDATE users SET
-       pin_fails = CASE WHEN pin_locked_until IS NULL THEN pin_fails + 1 ELSE 1 END,
-       pin_locked_until = CASE WHEN pin_locked_until IS NULL AND pin_fails + 1 >= 5 THEN now() + interval '15 minutes' END
-     WHERE id = $1 AND (pin_locked_until IS NULL OR pin_locked_until <= now()) RETURNING id`,
-    [Number(u.uid)],
-  );
+  const count = () =>
+    q(
+      `UPDATE users SET
+         pin_fails = CASE WHEN pin_locked_until IS NULL THEN pin_fails + 1 ELSE 1 END,
+         pin_locked_until = CASE WHEN pin_locked_until IS NULL AND pin_fails + 1 >= 5 THEN ${nowPlus("+15 minutes")} END
+       WHERE id = $1 AND (pin_locked_until IS NULL OR pin_locked_until <= ${NOW}) RETURNING id`,
+      [Number(u.uid)],
+    );
+  const t = await count();
   if (!t[0]) throw new UserError("Too many wrong PINs. Try again in 15 minutes.");
-  if (!(await bcrypt.compare(pin, hash))) throw new UserError("Wrong PIN.");
+  if (!(await bcrypt.compare(pin, hash))) {
+    // Ghalat PIN par transaction wapas hoti hai; ginti us ke baad dobara save
+    afterRollback(count);
+    throw new UserError("Wrong PIN.");
+  }
   await q("UPDATE users SET pin_fails = 0, pin_locked_until = NULL WHERE id = $1", [Number(u.uid)]);
 }
 
@@ -214,9 +264,11 @@ export async function getMenu(): Promise<Result<Menu>> {
   return run(async () => {
     const u = await requireUser();
     const cats = await q<{ name: string }>("SELECT name FROM menu_categories ORDER BY sort, name");
-    const items = await q<{ id: string; name: string; category: string; price: number; active: boolean; cost?: number }>(
-      "SELECT id, name, category, price, active, cost FROM menu_items ORDER BY sort, name",
-    );
+    const items = (
+      await q<{ id: string; name: string; category: string; price: number; active: boolean | number; cost?: number }>(
+        "SELECT id, name, category, price, active, cost FROM menu_items ORDER BY sort, name",
+      )
+    ).map((it) => ({ ...it, active: !!it.active }));
     // Lagat (cost) sirf unhe dikhe jo menu ya dashboard dekh sakte hain
     if (!can(u, "menu") && !can(u, "dashboard")) for (const it of items) delete it.cost;
     return { categories: cats.map((c) => c.name), items };
@@ -275,9 +327,9 @@ export async function createOrder(opts: { type: Order["type"]; table: number | n
     const dine = opts.type === "dine_in";
     if (dine && !opts.table) throw new UserError("Choose a table.");
     const rows = await q(
-      `INSERT INTO orders(type, table_id, table_name, items, subtotal, total, peak_subtotal, created_by, created_by_name)
-       VALUES ($1, $2, $3, $4, $5, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
-      [dine ? "dine_in" : "takeaway", dine ? opts.table : null, dine ? opts.tableName : null, JSON.stringify(items), sub, Number(u.uid), u.name],
+      `INSERT INTO orders(id, type, table_id, table_name, items, subtotal, total, peak_subtotal, created_by, created_by_name)
+       VALUES ($8, $1, $2, $3, $4, $5, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
+      [dine ? "dine_in" : "takeaway", dine ? opts.table : null, dine ? opts.tableName : null, JSON.stringify(items), sub, Number(u.uid), u.name, randomUUID()],
     );
     return toOrder(rows[0]);
   });
@@ -298,7 +350,7 @@ export async function setOrderItems(id: string, items: OrderLine[], approval?: A
         floor = sub;
       }
       const up = await c.query(
-        `UPDATE orders SET items = $2, subtotal = $3, total = $3, bill_floor = $4, peak_subtotal = greatest(peak_subtotal, $3) WHERE id = $1 RETURNING ${ORDER_COLS}`,
+        `UPDATE orders SET items = $2, subtotal = $3, total = $3, bill_floor = $4, peak_subtotal = max(peak_subtotal, $3) WHERE id = $1 RETURNING ${ORDER_COLS}`,
         [id, JSON.stringify(clean), sub, floor],
       );
       return toOrder(up.rows[0]);
@@ -306,8 +358,8 @@ export async function setOrderItems(id: string, items: OrderLine[], approval?: A
   });
 }
 
-async function lockOpenOrder(c: import("pg").PoolClient, id: string): Promise<Order> {
-  const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+async function lockOpenOrder(c: Tx, id: string): Promise<Order> {
+  const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1`, [id]);
   if (!r.rows[0]) throw new UserError("Order not found.");
   const order = toOrder(r.rows[0]);
   if (order.status !== "open") throw new UserError("This order is no longer open (already billed or cancelled).");
@@ -315,7 +367,7 @@ async function lockOpenOrder(c: import("pg").PoolClient, id: string): Promise<Or
 }
 
 async function logEvent(
-  c: import("pg").PoolClient,
+  c: Tx,
   u: UserProfile,
   order: Order,
   e: { kind: "cancelled" | "reduced"; before: number; after: number; reason: string; byPin: boolean },
@@ -343,9 +395,9 @@ export async function cancelOrder(id: string, approval: Approval): Promise<Resul
     return tx(async (c) => {
       const order = await lockOpenOrder(c, id);
       const ok = await approve(u, approval, !!order.billPrintedAt);
-      const peak = await c.query("SELECT peak_subtotal FROM orders WHERE id = $1", [id]);
+      const peak = await c.query<{ peak_subtotal: number }>("SELECT peak_subtotal FROM orders WHERE id = $1", [id]);
       await logEvent(c, u, order, { kind: "cancelled", before: Math.max(order.subtotal, Number(peak.rows[0].peak_subtotal)), after: 0, ...ok });
-      await c.query("UPDATE orders SET status = 'cancelled', closed_at = now(), closed_by = $2 WHERE id = $1", [id, Number(u.uid)]);
+      await c.query(`UPDATE orders SET status = 'cancelled', closed_at = ${NOW}, closed_by = $2 WHERE id = $1`, [id, Number(u.uid)]);
       return true as const;
     });
   });
@@ -371,19 +423,19 @@ export async function listOrderEvents(from: string, to: string): Promise<Result<
   return run(async () => {
     const u = await requireUser();
     if (!can(u, "reports") && !can(u, "bills")) throw new AuthError("You don't have permission for this");
-    const sh = await dayShift();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Invalid date.");
     const rows = await q<{
-      id: string; kind: OrderEvent["kind"]; printed: boolean; amount_before: number; amount_after: number; items_before: OrderLine[];
-      reason: string; by_pin: boolean; user: string | null; created_at: Date; bill_no: string | null; type: string; table_name: string | null;
+      id: string; kind: OrderEvent["kind"]; printed: number; amount_before: number; amount_after: number; items_before: string;
+      reason: string; by_pin: number; user_name: string | null; created_at: string; bill_no: string | null; type: string; table_name: string | null;
     }>(
-      `SELECT e.id::text, e.kind, e.printed, e.amount_before, e.amount_after, e.items_before, e.reason, e.by_pin, u.name AS user, e.created_at, o.bill_no, o.type, o.table_name
+      `SELECT CAST(e.id AS TEXT) AS id, e.kind, e.printed, e.amount_before, e.amount_after, e.items_before, e.reason, e.by_pin, u.name AS user_name, e.created_at, o.bill_no, o.type, o.table_name
          FROM order_events e JOIN orders o ON o.id = e.order_id LEFT JOIN users u ON u.id = e.user_id
-        WHERE e.created_at >= $1::date + ${sh} AND e.created_at < $2::date + 1 + ${sh} ORDER BY e.created_at DESC LIMIT 1000`,
-      [from, to],
+        WHERE e.created_at >= $1 AND e.created_at < $2 ORDER BY e.created_at DESC LIMIT 1000`,
+      span(from, to, await dayEnd()),
     );
     return rows.map((r) => ({
-      id: r.id, kind: r.kind, printed: r.printed, before: Number(r.amount_before), after: Number(r.amount_after), items: r.items_before, reason: r.reason,
-      byPin: r.by_pin, user: r.user ?? "", at: new Date(r.created_at).toISOString(), billNo: r.bill_no, place: r.type === "takeaway" ? "Takeaway" : `Table ${r.table_name ?? ""}`,
+      id: r.id, kind: r.kind, printed: !!r.printed, before: Number(r.amount_before), after: Number(r.amount_after), items: json<OrderLine[]>(r.items_before, []), reason: r.reason,
+      byPin: !!r.by_pin, user: r.user_name ?? "", at: new Date(r.created_at).toISOString(), billNo: r.bill_no, place: r.type === "takeaway" ? "Takeaway" : `Table ${r.table_name ?? ""}`,
     }));
   });
 }
@@ -397,7 +449,7 @@ export async function payOrder(id: string, input: PayInput & { pin?: string; cus
     const u = await requireUser();
     const settings = await loadSettings();
     return tx(async (c) => {
-      const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+      const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1`, [id]);
       if (!r.rows[0]) throw new UserError("Order not found.");
       const order = toOrder(r.rows[0]);
       if (order.status !== "open") throw new UserError("This bill is already closed.");
@@ -413,13 +465,15 @@ export async function payOrder(id: string, input: PayInput & { pin?: string; cus
       // Same number as the unpaid bill the customer already has, if one was printed
       const billNo = order.billNo ?? (await nextBillNo(c));
       // Is waqt ki lagat bill par save (baad me cost badle to purana profit na badle)
-      const costs = await c.query<{ id: string; cost: number }>("SELECT id, cost FROM menu_items WHERE id = ANY($1)", [order.items.map((l) => l.itemId)]);
+      const costs = await c.query<{ id: string; cost: number }>("SELECT id, cost FROM menu_items WHERE id IN (SELECT value FROM json_each($1))", [
+        JSON.stringify(order.items.map((l) => l.itemId)),
+      ]);
       const costOf = new Map(costs.rows.map((r) => [r.id, Number(r.cost)]));
       // Kisi item ki lagat abhi set nahi to NULL: hisaab baad me menu ki lagat se hoga, hamesha ke liye 0 nahi
       const itemsCost = order.items.every((l) => (costOf.get(l.itemId) ?? 0) > 0) ? order.items.reduce((a, l) => a + costOf.get(l.itemId)! * l.qty, 0) : null;
       const up = await c.query(
         `UPDATE orders SET status = 'paid', bill_no = $2, subtotal = $3, discount = $4, short_paid = $5, total = $6,
-           payments = $7, received = $8, change = $9, closed_at = now(), closed_by = $10, items_cost = $11,
+           payments = $7, received = $8, change = $9, closed_at = ${NOW}, closed_by = $10, items_cost = $11,
            due_amount = $12, due_customer_id = $13
          WHERE id = $1 RETURNING ${ORDER_COLS}`,
         [id, billNo, subtotal, calc.finalDiscount, calc.short, calc.total, JSON.stringify(calc.payments), calc.sum, calc.change, Number(u.uid), itemsCost, calc.credit, customerId],
@@ -437,14 +491,14 @@ export async function printBill(id: string): Promise<Result<Order>> {
   return run(async () => {
     await requireUser();
     return tx(async (c) => {
-      const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+      const r = await c.query(`SELECT ${ORDER_COLS} FROM orders WHERE id = $1`, [id]);
       if (!r.rows[0]) throw new UserError("Order not found.");
       const order = toOrder(r.rows[0]);
       if (order.status !== "open") throw new UserError("This bill is already closed.");
       if (order.items.length === 0) throw new UserError("The order has no items.");
       const billNo = order.billNo ?? (await nextBillNo(c));
       const up = await c.query(
-        `UPDATE orders SET bill_no = $2, bill_printed_at = now(), bill_printed_total = subtotal, bill_floor = subtotal WHERE id = $1 RETURNING ${ORDER_COLS}`,
+        `UPDATE orders SET bill_no = $2, bill_printed_at = ${NOW}, bill_printed_total = subtotal, bill_floor = subtotal WHERE id = $1 RETURNING ${ORDER_COLS}`,
         [id, billNo],
       );
       return toOrder(up.rows[0]);
@@ -457,7 +511,7 @@ export async function voidOrder(id: string, reason: string): Promise<Result<Orde
     const u = await requireUser("voidBill");
     if (!reason.trim()) throw new UserError("A reason is required.");
     const rows = await q(
-      `UPDATE orders SET status = 'void', void_reason = $2, voided_at = now(), voided_by = $3
+      `UPDATE orders SET status = 'void', void_reason = $2, voided_at = ${NOW}, voided_by = $3
         WHERE id = $1 AND status = 'paid' RETURNING ${ORDER_COLS}`,
       [id, reason.trim().slice(0, 300), Number(u.uid)],
     );
@@ -468,13 +522,15 @@ export async function voidOrder(id: string, reason: string): Promise<Result<Orde
 
 /* ---------------- Reports ---------------- */
 
-type SumRow = { day: string; bills: string; sales: string; dine: string; take: string; disc: string; due: string; due_bills: string; voids: string; void_total: string };
+type SumRow = { day: string; bills: number; sales: number; dine: number; take: number; disc: number; due: number; due_bills: number; voids: number; void_total: number };
 
-/** Daily breakdown seedha orders table se (PostgreSQL ke liye yeh tez hai). */
+/** Daily breakdown seedha orders table se */
 async function summaries(from: string, to: string): Promise<DailySummary[]> {
-  const sh = await dayShift();
+  const end = await dayEnd();
+  const range = span(from, to, end);
+  const day = (col: string) => daySql(col, end);
   const base = await q<SumRow>(
-    `SELECT to_char(closed_at - ${sh}, 'YYYY-MM-DD') AS day,
+    `SELECT ${day("closed_at")} AS day,
             count(*) FILTER (WHERE status = 'paid') AS bills,
             coalesce(sum(total) FILTER (WHERE status = 'paid'), 0) AS sales,
             coalesce(sum(total) FILTER (WHERE status = 'paid' AND type = 'dine_in'), 0) AS dine,
@@ -485,61 +541,61 @@ async function summaries(from: string, to: string): Promise<DailySummary[]> {
             count(*) FILTER (WHERE status = 'void') AS voids,
             coalesce(sum(total) FILTER (WHERE status = 'void'), 0) AS void_total
        FROM orders
-      WHERE status IN ('paid', 'void') AND closed_at >= $1::date + ${sh} AND closed_at < $2::date + 1 + ${sh}
+      WHERE status IN ('paid', 'void') AND closed_at >= $1 AND closed_at < $2
       GROUP BY 1 ORDER BY 1`,
-    [from, to],
+    range,
   );
   const pays = await q<{ day: string; method: string; amount: string }>(
-    `SELECT to_char(o.closed_at - ${sh}, 'YYYY-MM-DD') AS day, p->>'method' AS method, sum((p->>'amount')::int) AS amount
-       FROM orders o, jsonb_array_elements(o.payments) p
-      WHERE o.status = 'paid' AND o.closed_at >= $1::date + ${sh} AND o.closed_at < $2::date + 1 + ${sh}
+    `SELECT ${day("o.closed_at")} AS day, json_extract(p.value, '$.method') AS method, sum(json_extract(p.value, '$.amount')) AS amount
+       FROM orders o, json_each(o.payments) p
+      WHERE o.status = 'paid' AND o.closed_at >= $1 AND o.closed_at < $2
       GROUP BY 1, 2`,
-    [from, to],
+    range,
   );
-  const methodBills = await q<{ day: string; cash_bills: string; online_bills: string }>(
-    `SELECT to_char(closed_at - ${sh}, 'YYYY-MM-DD') AS day,
-            count(*) FILTER (WHERE payments @> '[{"method":"cash"}]') AS cash_bills,
-            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')) AS online_bills
-       FROM orders WHERE status = 'paid' AND closed_at >= $1::date + ${sh} AND closed_at < $2::date + 1 + ${sh} GROUP BY 1`,
-    [from, to],
+  const methodBills = await q<{ day: string; cash_bills: number; online_bills: number }>(
+    `SELECT ${day("closed_at")} AS day,
+            sum(CASE WHEN EXISTS (SELECT 1 FROM json_each(payments) p WHERE json_extract(p.value, '$.method') = 'cash') THEN 1 ELSE 0 END) AS cash_bills,
+            sum(CASE WHEN EXISTS (SELECT 1 FROM json_each(payments) p WHERE json_extract(p.value, '$.method') <> 'cash') THEN 1 ELSE 0 END) AS online_bills
+       FROM orders WHERE status = 'paid' AND closed_at >= $1 AND closed_at < $2 GROUP BY 1`,
+    range,
   );
-  const change = await q<{ day: string; change: string }>(
-    `SELECT to_char(closed_at - ${sh}, 'YYYY-MM-DD') AS day, sum(change) AS change FROM orders
-      WHERE status = 'paid' AND closed_at >= $1::date + ${sh} AND closed_at < $2::date + 1 + ${sh} GROUP BY 1`,
-    [from, to],
+  const change = await q<{ day: string; change: number }>(
+    `SELECT ${day("closed_at")} AS day, sum(change) AS change FROM orders
+      WHERE status = 'paid' AND closed_at >= $1 AND closed_at < $2 GROUP BY 1`,
+    range,
   );
-  const items = await q<{ day: string; item_id: string; name: string; qty: string }>(
-    `SELECT to_char(o.closed_at - ${sh}, 'YYYY-MM-DD') AS day, l->>'itemId' AS item_id, max(l->>'name') AS name, sum((l->>'qty')::int) AS qty
-       FROM orders o, jsonb_array_elements(o.items) l
-      WHERE o.status = 'paid' AND o.closed_at >= $1::date + ${sh} AND o.closed_at < $2::date + 1 + ${sh}
+  const items = await q<{ day: string; item_id: string; name: string; qty: number }>(
+    `SELECT ${day("o.closed_at")} AS day, json_extract(l.value, '$.itemId') AS item_id, max(json_extract(l.value, '$.name')) AS name, sum(json_extract(l.value, '$.qty')) AS qty
+       FROM orders o, json_each(o.items) l
+      WHERE o.status = 'paid' AND o.closed_at >= $1 AND o.closed_at < $2
       GROUP BY 1, 2`,
-    [from, to],
+    range,
   );
   // Purane bills (jin par lagat save nahi) ke liye menu ki maujooda lagat
-  const costs = await q<{ day: string; cost: string }>(
-    `SELECT to_char(o.closed_at - ${sh}, 'YYYY-MM-DD') AS day,
-            sum(coalesce(o.items_cost, (SELECT coalesce(sum((l->>'qty')::int * coalesce(m.cost, 0)), 0)
-                                          FROM jsonb_array_elements(o.items) l LEFT JOIN menu_items m ON m.id = l->>'itemId'))) AS cost
+  const costs = await q<{ day: string; cost: number }>(
+    `SELECT ${day("o.closed_at")} AS day,
+            sum(coalesce(o.items_cost, (SELECT coalesce(sum(json_extract(l.value, '$.qty') * coalesce(m.cost, 0)), 0)
+                                          FROM json_each(o.items) l LEFT JOIN menu_items m ON m.id = json_extract(l.value, '$.itemId')))) AS cost
        FROM orders o
-      WHERE o.status = 'paid' AND o.closed_at >= $1::date + ${sh} AND o.closed_at < $2::date + 1 + ${sh}
+      WHERE o.status = 'paid' AND o.closed_at >= $1 AND o.closed_at < $2
       GROUP BY 1`,
-    [from, to],
+    range,
   );
-  const exp = await q<{ day: string; amount: string }>(
-    `SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(amount) AS amount FROM expenses WHERE day >= $1::date AND day <= $2::date GROUP BY 1`,
+  const exp = await q<{ day: string; amount: number }>(
+    `SELECT day, sum(amount) AS amount FROM expenses WHERE day >= $1 AND day <= $2 GROUP BY 1`,
     [from, to],
   );
   // Purane udhar ki wasooli, jis din paise mile
-  const dueRec = await q<{ day: string; cash: string; online: string }>(
-    `SELECT to_char(created_at - ${sh}, 'YYYY-MM-DD') AS day,
+  const dueRec = await q<{ day: string; cash: number; online: number }>(
+    `SELECT ${day("created_at")} AS day,
             coalesce(sum(amount) FILTER (WHERE method = 'cash'), 0) AS cash,
             coalesce(sum(amount) FILTER (WHERE method = 'online'), 0) AS online
-       FROM due_payments WHERE created_at >= $1::date + ${sh} AND created_at < $2::date + 1 + ${sh} GROUP BY 1`,
-    [from, to],
+       FROM due_payments WHERE created_at >= $1 AND created_at < $2 GROUP BY 1`,
+    range,
   );
   // Jis din sirf kharcha ya udhar ki wasooli hui (sale nahi), woh din bhi aaye
   for (const e of [...exp, ...dueRec])
-    if (!base.some((b) => b.day === e.day)) base.push({ day: e.day, bills: "0", sales: "0", dine: "0", take: "0", disc: "0", due: "0", due_bills: "0", voids: "0", void_total: "0" });
+    if (!base.some((b) => b.day === e.day)) base.push({ day: e.day, bills: 0, sales: 0, dine: 0, take: 0, disc: 0, due: 0, due_bills: 0, voids: 0, void_total: 0 });
   base.sort((a, b) => a.day.localeCompare(b.day));
   return base.map((b) => {
     const s: DailySummary = {
@@ -599,19 +655,18 @@ export async function getHourly(day: string): Promise<Result<HourRow[]>> {
     const u = await requireUser();
     if (!can(u, "dashboard") && !can(u, "reports")) throw new AuthError("You don't have permission for this");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError("Invalid date.");
-    const sh = await dayShift();
-    const end = (await loadSettings()).dayEndHour;
-    const rows = await q<{ hour: number; bills: string; sales: string; cash: string; online: string; due: string }>(
-      `SELECT extract(hour FROM closed_at - ${sh})::int + ${end} AS hour,
+    const end = await dayEnd();
+    const rows = await q<{ hour: number; bills: number; sales: number; cash: number; online: number; due: number }>(
+      `SELECT ${hourSql("closed_at", end)} + ${end} AS hour,
               count(*) AS bills,
               coalesce(sum(total), 0) AS sales,
-              coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' = 'cash') - change), 0) AS cash,
-              coalesce(sum((SELECT coalesce(sum((p->>'amount')::int), 0) FROM jsonb_array_elements(payments) p WHERE p->>'method' <> 'cash')), 0) AS online,
+              coalesce(sum((SELECT coalesce(sum(json_extract(p.value, '$.amount')), 0) FROM json_each(payments) p WHERE json_extract(p.value, '$.method') = 'cash') - change), 0) AS cash,
+              coalesce(sum((SELECT coalesce(sum(json_extract(p.value, '$.amount')), 0) FROM json_each(payments) p WHERE json_extract(p.value, '$.method') <> 'cash')), 0) AS online,
               coalesce(sum(due_amount), 0) AS due
          FROM orders
-        WHERE status = 'paid' AND closed_at >= $1::date + ${sh} AND closed_at < $1::date + 1 + ${sh}
+        WHERE status = 'paid' AND closed_at >= $1 AND closed_at < $2
         GROUP BY 1 ORDER BY 1`,
-      [day],
+      span(day, day, end),
     );
     return rows.map((r) => ({ hour: Number(r.hour), bills: Number(r.bills), sales: Number(r.sales), cash: Number(r.cash), online: Number(r.online), due: Number(r.due) }));
   });
@@ -622,13 +677,13 @@ export async function listBills(opts: { from: string; to: string; status: "paid"
     const u = await requireUser();
     if (!can(u, "reports") && !can(u, "bills")) throw new AuthError("You don't have permission for this");
     const statuses = opts.status === "all" ? ["paid", "void"] : [opts.status];
-    const sh = await dayShift();
-    const lim = Math.min(Math.max(1, opts.limit), 5000);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.from) || !/^\d{4}-\d{2}-\d{2}$/.test(opts.to)) throw new UserError("Invalid date.");
+    const lim = Math.min(Math.max(1, Math.trunc(Number(opts.limit) || 1)), 5000);
     const rows = await q(
       `SELECT ${ORDER_COLS} FROM orders
-        WHERE status = ANY($1) AND closed_at >= $2::date + ${sh} AND closed_at < $3::date + 1 + ${sh}
-        ORDER BY closed_at DESC OFFSET $4 LIMIT $5`,
-      [statuses, opts.from, opts.to, Math.max(0, opts.offset), lim],
+        WHERE status IN (SELECT value FROM json_each($1)) AND closed_at >= $2 AND closed_at < $3
+        ORDER BY closed_at DESC LIMIT $5 OFFSET $4`,
+      [JSON.stringify(statuses), ...span(opts.from, opts.to, await dayEnd()), Math.max(0, Math.trunc(Number(opts.offset) || 0)), lim],
     );
     return rows.map(toOrder);
   });
@@ -639,7 +694,7 @@ export async function listBills(opts: { from: string; to: string; status: "paid"
 export async function listUsers(): Promise<Result<UserProfile[]>> {
   return run(async () => {
     await requireUser("owner");
-    const rows = await q<{ id: number; name: string; username: string; role: Role; active: boolean; perms: Perms }>(
+    const rows = await q<{ id: number; name: string; username: string; role: Role; active: number; perms: string }>(
       "SELECT id, name, username, role, active, perms FROM users ORDER BY (role = 'owner') DESC, name",
     );
     return rows.map(toProfile);
@@ -657,7 +712,7 @@ export async function createUser(input: { name: string; username: string; passwo
       input.username.trim(),
       hash,
       input.role === "owner" ? "owner" : "cashier",
-      input.role === "owner" ? {} : input.perms,
+      JSON.stringify(input.role === "owner" ? {} : (input.perms ?? {})),
     ]);
     return true as const;
   });
@@ -670,7 +725,7 @@ export async function updateUser(uid: string, patch: { name: string; role: Role;
     // Maalik khud ko staff ya band nahi kar sakta (lock-out se bachao)
     const role = self ? "owner" : patch.role === "owner" ? "owner" : "cashier";
     const active = self ? true : !!patch.active;
-    await q("UPDATE users SET name = $2, role = $3, active = $4, perms = $5 WHERE id = $1", [Number(uid), patch.name.trim(), role, active, role === "owner" ? {} : patch.perms]);
+    await q("UPDATE users SET name = $2, role = $3, active = $4, perms = $5 WHERE id = $1", [Number(uid), patch.name.trim(), role, active, JSON.stringify(role === "owner" ? {} : (patch.perms ?? {}))]);
     if (patch.password) {
       if (patch.password.length < 6) throw new UserError("Password must be at least 6 characters.");
       await q("UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1", [Number(uid), await bcrypt.hash(patch.password, 10)]);
@@ -683,8 +738,7 @@ export async function updateUser(uid: string, patch: { name: string; role: Role;
 /** "Aaj" ki tareekh server (restaurant) ke waqt ke hisaab se */
 export async function getToday(): Promise<Result<string>> {
   return run(async () => {
-    const r = await q<{ d: string }>(`SELECT to_char(now() - ${await dayShift()}, 'YYYY-MM-DD') AS d`);
-    return r[0].d;
+    return businessDay(await dayEnd());
   });
 }
 
@@ -697,13 +751,13 @@ export async function listExpenses(from: string, to: string): Promise<Result<Exp
     const u = await requireUser();
     if (!can(u, "expenses") && !can(u, "dashboard")) throw new AuthError("You don't have permission for this");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new UserError("Invalid date.");
-    const rows = await q<{ id: string; day: string; category: string; note: string; amount: number; from_cash: boolean; by: string | null; created_at: Date }>(
-      `SELECT e.id::text, to_char(e.day, 'YYYY-MM-DD') AS day, e.category, e.note, e.amount, e.from_cash, u.name AS by, e.created_at
+    const rows = await q<{ id: string; day: string; category: string; note: string; amount: number; from_cash: number; by_name: string | null; created_at: string }>(
+      `SELECT CAST(e.id AS TEXT) AS id, e.day, e.category, e.note, e.amount, e.from_cash, u.name AS by_name, e.created_at
          FROM expenses e LEFT JOIN users u ON u.id = e.created_by
-        WHERE e.day >= $1::date AND e.day <= $2::date ORDER BY e.day DESC, e.created_at DESC`,
+        WHERE e.day >= $1 AND e.day <= $2 ORDER BY e.day DESC, e.created_at DESC`,
       [from, to],
     );
-    return rows.map((r) => ({ id: r.id, day: r.day, category: r.category, note: r.note, amount: Number(r.amount), fromCash: r.from_cash, createdBy: r.by ?? "", createdAt: new Date(r.created_at).toISOString() }));
+    return rows.map((r) => ({ id: r.id, day: r.day, category: r.category, note: r.note, amount: Number(r.amount), fromCash: !!r.from_cash, createdBy: r.by_name ?? "", createdAt: new Date(r.created_at).toISOString() }));
   });
 }
 
@@ -731,12 +785,10 @@ export async function deleteExpense(id: string): Promise<Result<true>> {
   return run(async () => {
     const u = await requireUser("expenses");
     // Staff sirf apna aaj ka kharcha hata sakta hai; maalik koi bhi
-    const r = await q<{ created_by: number | null; today: boolean }>(
-      `SELECT created_by, day = (now() - ${await dayShift()})::date AS today FROM expenses WHERE id = $1`,
-      [id],
-    );
+    const r = await q<{ created_by: number | null; day: string }>("SELECT created_by, day FROM expenses WHERE id = $1", [id]);
     if (!r[0]) throw new UserError("Expense not found.");
-    if (u.role !== "owner" && (r[0].created_by !== Number(u.uid) || !r[0].today)) throw new UserError("Only the owner can remove this expense.");
+    const today = r[0].day === businessDay(await dayEnd());
+    if (u.role !== "owner" && (r[0].created_by == null || Number(r[0].created_by) !== Number(u.uid) || !today)) throw new UserError("Only the owner can remove this expense.");
     await q("DELETE FROM expenses WHERE id = $1", [id]);
     return true as const;
   });
@@ -750,12 +802,12 @@ export type DueBill = { id: string; billNo: string | null; closedAt: string; tot
 export type DuePayment = { id: string; amount: number; method: "cash" | "online"; note: string; createdBy: string; createdAt: string };
 
 /** Har customer ka hisaab: udhar (void bills ke baghair), wasooli, baqi */
-const DUE_SQL = `SELECT c.id, c.name, c.phone, coalesce(o.taken, 0) AS taken, coalesce(p.received, 0) AS received, greatest(o.last, p.last) AS last_at
+const DUE_SQL = `SELECT c.id, c.name, c.phone, coalesce(o.taken, 0) AS taken, coalesce(p.received, 0) AS received, max(coalesce(o.last, ''), coalesce(p.last, '')) AS last_at
   FROM customers c
   LEFT JOIN (SELECT due_customer_id, sum(due_amount) AS taken, max(closed_at) AS last FROM orders WHERE status = 'paid' AND due_amount > 0 GROUP BY 1) o ON o.due_customer_id = c.id
   LEFT JOIN (SELECT customer_id, sum(amount) AS received, max(created_at) AS last FROM due_payments GROUP BY 1) p ON p.customer_id = c.id`;
 
-type DueRow = { id: number; name: string; phone: string | null; taken: string; received: string; last_at: Date | null };
+type DueRow = { id: number; name: string; phone: string | null; taken: number; received: number; last_at: string | null };
 function toDue(r: DueRow): DueCustomer {
   const taken = Number(r.taken);
   const received = Number(r.received);
@@ -770,9 +822,9 @@ function cleanPhone(v: unknown): string {
 const likeText = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
 
 /** Udhar kis ke naam: list se chuna hua customer, ya naya. Ghalat bande ke khate me kabhi khud se nahi jata. */
-async function dueCustomer(c: import("pg").PoolClient, input: DueCustomerInput | undefined): Promise<number> {
+async function dueCustomer(c: Tx, input: DueCustomerInput | undefined): Promise<number> {
   if (input?.id) {
-    const r = await c.query("SELECT id FROM customers WHERE id = $1", [Number(input.id)]);
+    const r = await c.query<{ id: number }>("SELECT id FROM customers WHERE id = $1", [Number(input.id)]);
     if (!r.rows[0]) throw new UserError("Customer not found.");
     return Number(r.rows[0].id);
   }
@@ -780,7 +832,7 @@ async function dueCustomer(c: import("pg").PoolClient, input: DueCustomerInput |
   if (!name) throw new UserError("Enter the customer's name for Due (udhar).");
   const phone = cleanPhone(input?.phone);
   if (phone) {
-    const r = await c.query("SELECT id, name FROM customers WHERE phone = $1", [phone]);
+    const r = await c.query<{ id: number; name: string }>("SELECT id, name FROM customers WHERE phone = $1", [phone]);
     const x = r.rows[0];
     if (x && x.name.toLowerCase() !== name.toLowerCase()) throw new UserError(`This phone number belongs to ${x.name}. Choose them from the list.`);
     if (x) return Number(x.id);
@@ -788,7 +840,7 @@ async function dueCustomer(c: import("pg").PoolClient, input: DueCustomerInput |
     const r = await c.query("SELECT 1 FROM customers WHERE lower(name) = lower($1)", [name]);
     if (r.rowCount) throw new UserError(`A customer named ${name} already exists. Choose them from the list, or add a phone number if this is someone else.`);
   }
-  const r = await c.query("INSERT INTO customers(name, phone) VALUES ($1, $2) RETURNING id", [name, phone || null]);
+  const r = await c.query<{ id: number }>("INSERT INTO customers(name, phone) VALUES ($1, $2) RETURNING id", [name, phone || null]);
   return Number(r.rows[0].id);
 }
 
@@ -799,7 +851,7 @@ export async function searchCustomers(text: string): Promise<Result<DueCustomer[
     const t = String(text ?? "").trim().slice(0, 60);
     if (t.length < 2) return [];
     const digits = cleanPhone(t);
-    const rows = await q<DueRow>(`${DUE_SQL} WHERE c.name ILIKE $1 OR ($2 <> '' AND c.phone LIKE '%' || $2 || '%') ORDER BY c.name LIMIT 6`, [likeText(t), digits]);
+    const rows = await q<DueRow>(`${DUE_SQL} WHERE c.name LIKE $1 ESCAPE '\\' OR ($2 <> '' AND c.phone LIKE '%' || $2 || '%') ORDER BY c.name LIMIT 6`, [likeText(t), digits]);
     return rows.map(toDue);
   });
 }
@@ -817,7 +869,7 @@ export async function getDueTotal(): Promise<Result<{ total: number; customers: 
   return run(async () => {
     const u = await requireUser();
     if (!can(u, "dashboard") && !can(u, "dues")) throw new AuthError("You don't have permission for this");
-    const r = await q<{ total: string; n: string }>(`SELECT coalesce(sum(taken - received), 0) AS total, count(*) AS n FROM (${DUE_SQL}) d WHERE taken > received`);
+    const r = await q<{ total: number; n: number }>(`SELECT coalesce(sum(taken - received), 0) AS total, count(*) AS n FROM (${DUE_SQL}) d WHERE taken > received`);
     return { total: Number(r[0].total), customers: Number(r[0].n) };
   });
 }
@@ -827,19 +879,19 @@ export async function getDueCustomer(id: number): Promise<Result<{ customer: Due
     await requireUser("dues");
     const c = await q<DueRow>(`${DUE_SQL} WHERE c.id = $1`, [Number(id)]);
     if (!c[0]) throw new UserError("Customer not found.");
-    const bills = await q<{ id: string; bill_no: string | null; closed_at: Date; total: number; due_amount: number }>(
+    const bills = await q<{ id: string; bill_no: string | null; closed_at: string; total: number; due_amount: number }>(
       "SELECT id, bill_no, closed_at, total, due_amount FROM orders WHERE due_customer_id = $1 AND status = 'paid' AND due_amount > 0 ORDER BY closed_at DESC LIMIT 500",
       [Number(id)],
     );
-    const pays = await q<{ id: string; amount: number; method: "cash" | "online"; note: string; by: string | null; created_at: Date }>(
-      `SELECT d.id::text, d.amount, d.method, d.note, u.name AS by, d.created_at FROM due_payments d LEFT JOIN users u ON u.id = d.created_by
+    const pays = await q<{ id: string; amount: number; method: "cash" | "online"; note: string; by_name: string | null; created_at: string }>(
+      `SELECT CAST(d.id AS TEXT) AS id, d.amount, d.method, d.note, u.name AS by_name, d.created_at FROM due_payments d LEFT JOIN users u ON u.id = d.created_by
         WHERE d.customer_id = $1 ORDER BY d.created_at DESC LIMIT 500`,
       [Number(id)],
     );
     return {
       customer: toDue(c[0]),
       bills: bills.map((b) => ({ id: b.id, billNo: b.bill_no, closedAt: new Date(b.closed_at).toISOString(), total: Number(b.total), due: Number(b.due_amount) })),
-      payments: pays.map((p) => ({ id: p.id, amount: Number(p.amount), method: p.method, note: p.note, createdBy: p.by ?? "", createdAt: new Date(p.created_at).toISOString() })),
+      payments: pays.map((p) => ({ id: p.id, amount: Number(p.amount), method: p.method, note: p.note, createdBy: p.by_name ?? "", createdAt: new Date(p.created_at).toISOString() })),
     };
   });
 }
@@ -850,10 +902,10 @@ export async function receiveDue(input: { customerId: number; amount: number; me
     const amount = Math.round(Number(input.amount) || 0);
     if (amount <= 0) throw new UserError("Enter the amount received.");
     return tx(async (c) => {
-      // Lock: do jagah se ek saath wasooli ho to baqi se zyada jama na ho
-      const lock = await c.query("SELECT id FROM customers WHERE id = $1 FOR UPDATE", [Number(input.customerId)]);
-      if (!lock.rows[0]) throw new UserError("Customer not found.");
-      const d = toDue((await c.query(`${DUE_SQL} WHERE c.id = $1`, [Number(input.customerId)])).rows[0]);
+      // Transaction: do jagah se ek saath wasooli ho to bhi baqi se zyada jama na ho
+      const row = (await c.query<DueRow>(`${DUE_SQL} WHERE c.id = $1`, [Number(input.customerId)])).rows[0];
+      if (!row) throw new UserError("Customer not found.");
+      const d = toDue(row);
       if (amount > d.balance) throw new UserError(`Only Rs ${Math.max(0, d.balance).toLocaleString("en-US")} is due from ${d.name}.`);
       await c.query("INSERT INTO due_payments(customer_id, amount, method, note, created_by) VALUES ($1, $2, $3, $4, $5)", [
         d.id,
@@ -884,21 +936,21 @@ export type CashClosing = CashFigures & { day: string; opening: number; taken: n
 
 async function cashFigures(day: string): Promise<CashFigures> {
   const s = (await summaries(day, day))[0];
-  const e = await q<{ amount: string }>("SELECT coalesce(sum(amount), 0) AS amount FROM expenses WHERE day = $1::date AND from_cash", [day]);
+  const e = await q<{ amount: number }>("SELECT coalesce(sum(amount), 0) AS amount FROM expenses WHERE day = $1 AND from_cash = 1", [day]);
   return { cashSales: s?.cash ?? 0, dueCash: s?.dueReceivedCash ?? 0, expenses: Number(e[0].amount) };
 }
 
 async function closings(where: string, params: unknown[]): Promise<CashClosing[]> {
   const rows = await q<{
-    day: string; opening: number; cash_sales: number; due_cash: number; expenses: number; taken: number; expected: number; counted: number; note: string; by: string | null; closed_at: Date;
+    day: string; opening: number; cash_sales: number; due_cash: number; expenses: number; taken: number; expected: number; counted: number; note: string; by_name: string | null; closed_at: string;
   }>(
-    `SELECT to_char(k.day, 'YYYY-MM-DD') AS day, k.opening, k.cash_sales, k.due_cash, k.expenses, k.taken, k.expected, k.counted, k.note, u.name AS by, k.closed_at
+    `SELECT k.day, k.opening, k.cash_sales, k.due_cash, k.expenses, k.taken, k.expected, k.counted, k.note, u.name AS by_name, k.closed_at
        FROM cash_closings k LEFT JOIN users u ON u.id = k.closed_by ${where}`,
     params,
   );
   return rows.map((r) => ({
     day: r.day, opening: r.opening, cashSales: r.cash_sales, dueCash: r.due_cash, expenses: r.expenses, taken: r.taken, expected: r.expected, counted: r.counted,
-    note: r.note, by: r.by ?? "", at: new Date(r.closed_at).toISOString(),
+    note: r.note, by: r.by_name ?? "", at: new Date(r.closed_at).toISOString(),
   }));
 }
 
@@ -907,7 +959,7 @@ export async function getClosing(day: string): Promise<Result<{ saved: CashClosi
   return run(async () => {
     const u = await requireUser("closing");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError("Invalid date.");
-    const saved = (await closings("WHERE k.day = $1::date", [day]))[0] ?? null;
+    const saved = (await closings("WHERE k.day = $1", [day]))[0] ?? null;
     const owner = u.role === "owner";
     return {
       saved,
@@ -922,20 +974,17 @@ export async function saveClosing(input: { day: string; opening: number; taken: 
     const u = await requireUser("closing");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UserError("Invalid date.");
     const owner = u.role === "owner";
-    const ok = await q<{ past: boolean; recent: boolean }>(
-      `SELECT $1::date <= d AS past, $1::date >= d - 1 AS recent FROM (SELECT (now() - ${await dayShift()})::date AS d) t`,
-      [input.day],
-    );
-    if (!ok[0].past) throw new UserError("This day has not started yet.");
-    if (!owner && !ok[0].recent) throw new UserError("Only the owner can close an older day.");
+    const today = businessDay(await dayEnd());
+    if (input.day > today) throw new UserError("This day has not started yet.");
+    if (!owner && input.day < addDays(today, -1)) throw new UserError("Only the owner can close an older day.");
     const [opening, taken, counted] = [input.opening, input.taken, input.counted].map((n) => Math.max(0, toRupees(n)));
     const f = await cashFigures(input.day);
     const expected = opening + f.cashSales + f.dueCash - f.expenses - taken;
     const r = await q(
-      `INSERT INTO cash_closings AS k (day, opening, cash_sales, due_cash, expenses, taken, expected, counted, note, closed_by)
+      `INSERT INTO cash_closings (day, opening, cash_sales, due_cash, expenses, taken, expected, counted, note, closed_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       ON CONFLICT (day) DO UPDATE SET opening = $2, cash_sales = $3, due_cash = $4, expenses = $5, taken = $6, expected = $7, counted = $8, note = $9, closed_by = $10, closed_at = now()
-         WHERE $11 RETURNING k.day`,
+       ON CONFLICT (day) DO UPDATE SET opening = $2, cash_sales = $3, due_cash = $4, expenses = $5, taken = $6, expected = $7, counted = $8, note = $9, closed_by = $10, closed_at = ${NOW}
+         WHERE $11 RETURNING day`,
       [input.day, opening, f.cashSales, f.dueCash, f.expenses, taken, expected, counted, String(input.note ?? "").trim().slice(0, 300), Number(u.uid), owner],
     );
     if (!r[0]) throw new UserError("This day is already closed. Only the owner can change it.");
@@ -954,13 +1003,6 @@ export async function getBackupStatus(): Promise<Result<BackupStatus>> {
   });
 }
 
-export async function runBackup(): Promise<Result<BackupStatus>> {
-  return run(async () => {
-    await requireUser("settings");
-    await backupNow();
-    return backupStatus();
-  });
-}
 
 /* ---------------- Developer screen ---------------- */
 
@@ -970,6 +1012,7 @@ export async function devStatus(): Promise<{ codeSet: boolean; open: boolean }> 
 
 export async function enterDeveloper(code: string): Promise<Result<true>> {
   return run(async () => {
+    if (CLOUD) throw new UserError("The Developer screen is only on the restaurant PC.");
     await devLogin(String(code ?? ""));
     return true as const;
   });

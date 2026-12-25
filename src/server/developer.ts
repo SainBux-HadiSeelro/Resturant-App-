@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
-import { q } from "./db";
+import { NOW, nowPlus, q } from "./db";
 
 /**
  * Developer screen ka code. Sirf is PC ki .env me (DEV_CODE_HASH), GitHub par nahi.
@@ -40,8 +40,8 @@ export async function devLogin(code: string): Promise<void> {
   const t = await q(
     `UPDATE dev_guard SET
        fails = CASE WHEN locked_until IS NULL THEN fails + 1 ELSE 1 END,
-       locked_until = CASE WHEN locked_until IS NULL AND fails + 1 >= 5 THEN now() + interval '15 minutes' END
-     WHERE id = 1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING id`,
+       locked_until = CASE WHEN locked_until IS NULL AND fails + 1 >= 5 THEN ${nowPlus("+15 minutes")} END
+     WHERE id = 1 AND (locked_until IS NULL OR locked_until <= ${NOW}) RETURNING id`,
   );
   if (!t[0]) throw new DevError("Too many wrong codes. Try again in 15 minutes.");
   const [salt, want] = hash.split(":");
@@ -49,8 +49,8 @@ export async function devLogin(code: string): Promise<void> {
   if (!timingSafeEqual(got, Buffer.from(want, "hex"))) throw new DevError("Wrong developer code.");
   await q("UPDATE dev_guard SET fails = 0, locked_until = NULL WHERE id = 1");
   const token = randomBytes(32).toString("hex");
-  await q("DELETE FROM dev_sessions WHERE expires_at < now()");
-  await q("INSERT INTO dev_sessions(token, code_tag, expires_at) VALUES ($1, $2, now() + make_interval(hours => $3))", [token, tagOf(hash), HOURS]);
+  await q(`DELETE FROM dev_sessions WHERE expires_at < ${NOW}`);
+  await q("INSERT INTO dev_sessions(token, code_tag, expires_at) VALUES ($1, $2, $3)", [token, tagOf(hash), new Date(Date.now() + HOURS * 3600_000).toISOString()]);
   // maxAge nahi: browser band hote hi cookie khatam (server par bhi 2 ghante ki had)
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "strict", path: "/" });
 }
@@ -59,7 +59,7 @@ export async function isDev(): Promise<boolean> {
   const hash = codeHash();
   const token = (await cookies()).get(COOKIE)?.value;
   if (!hash || !token) return false;
-  const r = await q("SELECT 1 FROM dev_sessions WHERE token = $1 AND code_tag = $2 AND expires_at > now()", [token, tagOf(hash)]);
+  const r = await q(`SELECT 1 FROM dev_sessions WHERE token = $1 AND code_tag = $2 AND expires_at > ${NOW}`, [token, tagOf(hash)]);
   return r.length > 0;
 }
 

@@ -10,6 +10,17 @@ export const ORDER_COLS = `id, bill_no, type, table_id, table_name, status, item
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
 
+/** Database me JSON text ki shakal me hai */
+export function json<T>(v: unknown, fallback: T): T {
+  if (v == null || v === "") return fallback;
+  if (typeof v !== "string") return v as T;
+  try {
+    return JSON.parse(v) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export function toOrder(r: Row): Order {
   return {
     id: String(r.id),
@@ -21,12 +32,12 @@ export function toOrder(r: Row): Order {
     table: (r.table_id as number) ?? null,
     tableName: (r.table_name as string) ?? null,
     status: r.status as Order["status"],
-    items: (r.items as Order["items"]) ?? [],
+    items: json<Order["items"]>(r.items, []),
     subtotal: Number(r.subtotal),
     discount: Number(r.discount),
     shortPaid: Number(r.short_paid),
     total: Number(r.total),
-    payments: (r.payments as Order["payments"]) ?? [],
+    payments: json<Order["payments"]>(r.payments, []),
     received: Number(r.received),
     change: Number(r.change),
     dueAmount: Number(r.due_amount ?? 0),
@@ -50,7 +61,7 @@ export function cleanHour(v: unknown): number {
 }
 
 export async function loadSettings(): Promise<Settings> {
-  const rows = await q<{ value: Partial<Settings> }>("SELECT value FROM settings WHERE key = 'main'");
-  const s = { ...DEFAULT_SETTINGS, ...(rows[0]?.value ?? {}) };
+  const rows = await q<{ value: string }>("SELECT value FROM settings WHERE key = 'main'");
+  const s = { ...DEFAULT_SETTINGS, ...json<Partial<Settings>>(rows[0]?.value, {}) };
   return { ...s, dayEndHour: cleanHour(s.dayEndHour) };
 }

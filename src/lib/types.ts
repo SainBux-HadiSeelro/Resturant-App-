@@ -23,6 +23,8 @@ export interface UserProfile {
   role: Role;
   active: boolean;
   perms: Perms;
+  /** Online website (sirf dekhna) */
+  cloud?: boolean;
 }
 
 export interface MenuItem {

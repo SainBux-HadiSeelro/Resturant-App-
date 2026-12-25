@@ -3,7 +3,7 @@ import { ChefHat, LogIn } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { login, needsSetup } from "@/server/actions";
+import { isCloudView, login, needsSetup } from "@/server/actions";
 import { useAuth, useAuthRefresh } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -19,6 +19,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
+  const [cloud, setCloud] = useState(false);
 
   useEffect(() => {
     if (state.status === "ready") router.replace("/");
@@ -27,7 +28,8 @@ export default function LoginPage() {
   useEffect(() => {
     needsSetup()
       .then((n) => (n ? router.replace("/setup/") : setSetup(false)))
-      .catch(() => setError("Cannot reach the database. Is PostgreSQL running?"));
+      .catch(() => setError("Cannot reach the Restaurant POS server or its database."));
+    isCloudView().then(setCloud, () => {});
   }, [router]);
 
   async function submit(e: React.FormEvent) {
@@ -80,9 +82,13 @@ export default function LoginPage() {
           )}
         </CardContent>
       </Card>
-      <Link href="/developer/" className="fixed bottom-3 right-4 text-xs text-stone-400 hover:text-stone-600 hover:underline">
-        Developer
-      </Link>
+      {cloud ? (
+        <p className="fixed bottom-3 left-0 right-0 text-center text-xs text-stone-400">Online view: sales, reports, bills and dues (read only)</p>
+      ) : (
+        <Link href="/developer/" className="fixed bottom-3 right-4 text-xs text-stone-400 hover:text-stone-600 hover:underline">
+          Developer
+        </Link>
+      )}
     </div>
   );
 }

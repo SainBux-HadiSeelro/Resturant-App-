@@ -47,3 +47,6 @@ out/
 *-debug.log
 .firebaserc
 backups/
+
+# database (Turso/SQLite file)
+/data/

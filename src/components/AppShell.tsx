@@ -7,6 +7,7 @@ import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { ThemeToggle } from "./ThemeToggle";
 import { VersionWatcher } from "./UpdateCard";
+import { CLOUD_PAGES, CloudBanner, NotOnline } from "./CloudBanner";
 import { can } from "@/lib/perms";
 import type { Permission, UserProfile } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -55,7 +56,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>;
   }
   const profile = state.profile;
-  const items = NAV.filter((n) => n.show(profile));
+  const cloud = !!profile.cloud;
+  const items = NAV.filter((n) => n.show(profile) && (!cloud || CLOUD_PAGES.includes(n.href)));
+  const allowed = !cloud || CLOUD_PAGES.some((p) => pathname.startsWith(p));
   const sidebar = { items, pathname, profile };
 
   return (
@@ -88,8 +91,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <VersionWatcher />
-      <main>{children}</main>
+      {!cloud && <VersionWatcher />}
+      {cloud && <CloudBanner />}
+      <main>{allowed ? children : <NotOnline />}</main>
       {toast && (
         <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-red-600 px-4 py-2.5 text-white shadow-xl shadow-red-600/30 print:hidden">{toast}</div>
       )}
@@ -144,7 +148,7 @@ function Sidebar({ items, pathname, profile, rail, onNavigate }: { items: NavIte
         })}
       </nav>
       <div className="shrink-0 space-y-2 border-t border-stone-200 p-3">
-        {profile.role === "owner" && (
+        {profile.role === "owner" && !profile.cloud && (
           <Link href="/developer/" onClick={onNavigate} className={cn("block text-xs text-stone-400 hover:text-stone-600 hover:underline", rail && "hidden lg:block")}>
             Developer
           </Link>

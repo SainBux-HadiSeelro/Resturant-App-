@@ -1,60 +1,25 @@
-// db/migrations/*.sql ko tarteeb se chalata hai. Chalane ka tareeqa: npm run db:migrate
-import fs from "node:fs";
-import path from "node:path";
-import pg from "pg";
+// Database tayyar karta hai: tables banata/badalta hai (db/migrations). Chalane ka tareeqa: npm run db:migrate
+// App band ho tab chalayein.
+import { loadEnv, migrate, openDb, remoteUrl } from "./db-lib.mjs";
 
-function loadEnv(file) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^"|"$/g, "");
+loadEnv();
+const db = await openDb();
+try {
+  if (remoteUrl()) {
+    // Cloud me koi aur tabdeeli ho to pehle woh
+    await db.pull().catch((e) => console.log("(Turso pull skipped:", e.message.split("\n")[0], ")"));
   }
-}
-loadEnv(path.resolve(".env.local"));
-loadEnv(path.resolve(".env"));
-
-const url = process.env.DATABASE_URL;
-if (!url) {
-  console.error("DATABASE_URL not found in .env (see .env.example).");
-  process.exit(1);
-}
-
-// Database na ho to bana do
-const u = new URL(url);
-const dbName = decodeURIComponent(u.pathname.slice(1));
-{
-  const admin = new URL(url);
-  admin.pathname = "/postgres";
-  const c = new pg.Client({ connectionString: admin.toString() });
-  await c.connect();
-  const r = await c.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName]);
-  if (r.rowCount === 0) {
-    await c.query(`CREATE DATABASE "${dbName.replace(/"/g, "")}"`);
-    console.log(`Database "${dbName}" created.`);
+  await migrate(db);
+  if (remoteUrl()) {
+    await db
+      .push()
+      .then(() => console.log("Sent to Turso Cloud."))
+      .catch((e) => console.log("(No internet: will send to Turso later.", e.message.split("\n")[0], ")"));
   }
-  await c.end();
+  console.log("Database is ready.");
+} catch (e) {
+  console.error("✗", e.message);
+  process.exitCode = 1;
+} finally {
+  await db.close();
 }
-
-const client = new pg.Client({ connectionString: url });
-await client.connect();
-await client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
-const done = new Set((await client.query("SELECT name FROM schema_migrations")).rows.map((r) => r.name));
-const dir = path.resolve("db/migrations");
-const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-for (const f of files) {
-  if (done.has(f)) continue;
-  const sql = fs.readFileSync(path.join(dir, f), "utf8");
-  await client.query("BEGIN");
-  try {
-    await client.query(sql);
-    await client.query("INSERT INTO schema_migrations(name) VALUES ($1)", [f]);
-    await client.query("COMMIT");
-    console.log("✓", f);
-  } catch (e) {
-    await client.query("ROLLBACK");
-    console.error("✗", f, e.message);
-    process.exit(1);
-  }
-}
-console.log("Database is ready.");
-await client.end();

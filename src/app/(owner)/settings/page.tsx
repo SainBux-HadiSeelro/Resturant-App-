@@ -1,10 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertTriangle, BadgePercent, KeyRound, LayoutGrid, Plus, Settings as SettingsIcon, Store, Trash2 } from "lucide-react";
+import { BadgePercent, KeyRound, LayoutGrid, Plus, Settings as SettingsIcon, Store, Trash2 } from "lucide-react";
 import { PageTitle } from "@/components/PageHeader";
 import { saveSettings, setOwnerPin } from "@/server/actions";
 import { call, useOpenOrders, useSettings } from "@/lib/hooks";
-import { BackupCard } from "@/components/BackupCard";
 import { RequirePerm } from "@/components/AppShell";
 import { useProfile } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -73,15 +72,6 @@ function SettingsForm() {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <PageTitle icon={SettingsIcon} title="Settings" />
-
-      <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-        <AlertTriangle className="h-5 w-5 shrink-0" />
-        <div>
-          <b>All data is stored in PostgreSQL on this PC.</b> Keep a copy of the backups on a USB drive or elsewhere, in case this PC breaks.
-        </div>
-      </div>
-
-      <BackupCard />
 
       <Card>
         <CardHeader>
