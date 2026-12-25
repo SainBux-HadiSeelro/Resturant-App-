@@ -11,9 +11,7 @@ export default function Home() {
     if (state.status === "signedOut") router.replace("/login/");
     if (state.status === "ready") {
       const p = state.profile;
-      // Online website par billing nahi: dekhne wali pehli screen
-      const cloudHome = can(p, "dashboard") ? "/dashboard/" : can(p, "reports") ? "/reports/" : can(p, "bills") ? "/bills/" : can(p, "dues") ? "/dues/" : "/expenses/";
-      router.replace(p.cloud ? cloudHome : p.role === "owner" && can(p, "dashboard") ? "/dashboard/" : "/tables/");
+      router.replace(p.role === "owner" && can(p, "dashboard") ? "/dashboard/" : "/tables/");
     }
   }, [state, router]);
   return <div className="flex min-h-screen items-center justify-center text-stone-500">Loading…</div>;

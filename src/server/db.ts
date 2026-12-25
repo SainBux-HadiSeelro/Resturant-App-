@@ -1,5 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomInt } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,8 +13,14 @@ import { connect, type Database } from "@tursodatabase/sync";
  *
  * Saari queries ek ek kar ke chalti hain (mutex): transaction ke beech koi doosri query nahi ghusti.
  *
- * POS_CLOUD=1 (online website, jaise Vercel par): sirf dekhne ke liye. Turso Cloud se data ki copy
- * temp folder me aati hai aur har kuch second baad taaza hoti hai; badlav sirf restaurant ke PC se.
+ * POS_CLOUD=1 (online website, jaise Vercel par): Turso Cloud se data ki copy temp folder me aati hai.
+ * Parhne se pehle (har 5 second) aur likhne se pehle hamesha taaza hoti hai; har badlav usi waqt Turso
+ * Cloud par bheja jata hai. Na pohanche to copy mita di jati hai aur user ko "dobara koshish" kaha jata
+ * hai, taake online kabhi aisi cheez na rahe jo Turso me nahi.
+ *
+ * Do jagah se likhne ka usool: naye record ka id hamesha random (newId), online bills ka number alag
+ * silsila (W), aur aisi koi UNIQUE shart nahi jo PC aur online me takra sake: Turso sync takrane wala
+ * record chupke se mita deta hai.
  */
 
 export const TZ = process.env.APP_TZ || "Asia/Karachi";
@@ -21,9 +28,14 @@ export const TZ = process.env.APP_TZ || "Asia/Karachi";
 export const CLOUD = ["1", "true", "yes"].includes(String(process.env.POS_CLOUD ?? "").trim().toLowerCase()) || process.env.VERCEL === "1";
 export class ReadOnlyError extends Error {
   constructor() {
-    super("This is the online view: changes can only be made on the restaurant PC.");
+    super("This is only possible on the restaurant PC.");
   }
 }
+/** Online badlav Turso Cloud tak nahi pohancha: kuch save nahi hua */
+export class CloudSaveError extends Error {}
+
+/** Naye record ka id: PC aur online dono taraf kabhi ek jaisa nahi (JS number ki had ke andar) */
+export const newId = () => randomInt(2 ** 40, 2 ** 47);
 
 /** Waqt hamesha UTC ISO text me: 2026-12-25T13:53:39.559Z (JS ka toISOString jaisa) */
 export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -103,18 +115,23 @@ export async function q<T = Row>(sql: string, params: unknown[] = []): Promise<T
   const ctx = als.getStore();
   if (ctx) return (await ctx.tx.query<T>(sql, params)).rows;
   const db = await open();
-  if (CLOUD) {
-    if (!READS.test(sql)) throw new ReadOnlyError();
+  if (!CLOUD) return serial(async () => (await exec<T>(db, sql, params)).rows);
+  if (READS.test(sql)) {
     await freshen(db);
+    return serial(async () => (await exec<T>(db, sql, params)).rows);
   }
-  return serial(async () => (await exec<T>(db, sql, params)).rows);
+  await freshen(db, true);
+  const rows = await serial(async () => (await exec<T>(db, sql, params)).rows);
+  await cloudPush(db);
+  return rows;
 }
 
 /** Online website: Turso Cloud se taaza data (zyada se zyada har 5 second) */
 let pulling: Promise<void> | null = null;
 let pulledAt = 0;
-async function freshen(db: Database) {
-  if (Date.now() - pulledAt < 5000) return;
+async function freshen(db: Database, now = false) {
+  if (now) await pulling;
+  else if (Date.now() - pulledAt < 5000) return;
   pulling ??= serial(() => db.pull())
     .then(
       () => void (syncState().lastPull = new Date().toISOString()),
@@ -127,7 +144,34 @@ async function freshen(db: Database) {
   await pulling;
 }
 
-/** Online website ka sirf ek likhna: login ki ghalat koshishein (alag table, PC ise kabhi nahi badalta) */
+/** Online: badlav usi waqt Turso Cloud par. Na jaye to apni copy mita do (agli request taaza le gi) aur bata do */
+async function cloudPush(db: Database) {
+  try {
+    await serial(() => db.push());
+  } catch (e) {
+    const msg = (e as Error).message;
+    console.error("[cloud push]", msg);
+    await dropCopy();
+    throw new CloudSaveError(
+      /constraint|BATCH_STEP/i.test(msg)
+        ? "Someone saved the same thing at the same moment, so this was not saved. Please try again."
+        : "Could not reach Turso Cloud, so this was not saved. Please try again.",
+    );
+  }
+}
+
+async function dropCopy() {
+  const p = g.__posDb;
+  g.__posDb = undefined;
+  pulledAt = 0;
+  try {
+    const db = await p;
+    if (db) await serial(() => db.close());
+  } catch {}
+  for (const x of ["", "-wal", "-shm", "-info", "-changes"]) fs.rmSync(dbFile() + x, { force: true });
+}
+
+/** Online website ka chhota likhna jo fail ho to bhi chale (login ki ghalat koshishein) */
 export async function cloudWrite(sql: string, params: unknown[] = []): Promise<void> {
   if (!CLOUD) throw new Error("cloudWrite is only for the online view");
   const db = await open();
@@ -137,14 +181,14 @@ export async function cloudWrite(sql: string, params: unknown[] = []): Promise<v
 
 /** Transaction: sab ya kuch nahi. Andar q() bhi isi transaction me chalta hai. */
 export async function tx<T>(fn: (c: Tx) => Promise<T>): Promise<T> {
-  if (CLOUD) throw new ReadOnlyError();
   const outer = als.getStore();
   if (outer) return fn(outer.tx);
   const db = await open();
+  if (CLOUD) await freshen(db, true);
   const ctx: Ctx = { tx: { query: (sql, params = []) => exec(db, sql, params) }, onRollback: [] };
   let failed = false;
   try {
-    return await serial(async () => {
+    const result = await serial(async () => {
       await db.exec("BEGIN IMMEDIATE");
       try {
         const out = await als.run(ctx, () => fn(ctx.tx));
@@ -156,6 +200,9 @@ export async function tx<T>(fn: (c: Tx) => Promise<T>): Promise<T> {
         throw e;
       }
     });
+    // Online: commit ke baad (serial ke bahar) Turso Cloud par
+    if (CLOUD) await cloudPush(db);
+    return result;
   } finally {
     // Jo cheez rollback ke baad bhi save rehni chahiye (jaise ghalat PIN ki ginti)
     if (failed) for (const f of ctx.onRollback) await f().catch((e) => console.error("[db]", (e as Error).message));
@@ -192,7 +239,6 @@ async function reachable(url: string): Promise<boolean> {
   }
 }
 
-let tick = 0;
 let beatAt = 0;
 async function syncOnce(db: Database) {
   const s = syncState();
@@ -201,7 +247,8 @@ async function syncOnce(db: Database) {
   if (!url || Date.now() < s.nextTry) return;
   let pending = (await serial(() => db.stats())).cdcOperations;
   s.pending = pending;
-  const pullNow = tick++ % 4 === 0;
+  // Online se bhi badlav aate hain: har chakkar me Turso se taaza le lo
+  const pullNow = true;
   const beat = Date.now() - beatAt > 5 * 60_000;
   if (!pending && !pullNow && !beat) return;
   if (!(await reachable(url))) {

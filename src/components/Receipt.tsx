@@ -51,7 +51,7 @@ function DevCredit() {
 /** Print par sirf serial: "261214-001" -> "001" (tareekh neeche alag likhi hoti hai). Doosra format ho to poora number. */
 export function billSerial(billNo: string | null | undefined) {
   if (!billNo) return "—";
-  const m = /^\d{6}-(\d+)$/.exec(billNo);
+  const m = /^\d{6}-(W?\d+)$/.exec(billNo);
   return m ? m[1] : billNo;
 }
 

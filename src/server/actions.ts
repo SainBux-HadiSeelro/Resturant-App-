@@ -5,7 +5,7 @@
  */
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
-import { afterRollback, CLOUD, cloudWrite, NOW, nowPlus, q, ReadOnlyError, syncStatus, tx, type Tx } from "./db";
+import { afterRollback, CLOUD, CloudSaveError, cloudWrite, newId, NOW, nowPlus, q, ReadOnlyError, syncStatus, tx, type Tx } from "./db";
 import { addDays, businessDay, daySql, hourSql, span } from "./time";
 import { backupNow, backupStatus } from "./backup";
 import { checkUpdates, startUpdate, type UpdateCheck } from "./update";
@@ -24,7 +24,7 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, data: await fn() };
   } catch (e) {
-    if (e instanceof AuthError || e instanceof DevError || e instanceof ReadOnlyError) return { ok: false, error: e.message };
+    if (e instanceof AuthError || e instanceof DevError || e instanceof ReadOnlyError || e instanceof CloudSaveError) return { ok: false, error: e.message };
     const msg = (e as Error).message ?? String(e);
     console.error("[action]", msg);
     if (msg.includes("orders.table_id")) return { ok: false, error: "This table already has an open order." };
@@ -45,16 +45,20 @@ async function dayEnd(): Promise<number> {
   return (await loadSettings()).dayEndHour;
 }
 
-/** Bill number YYMMDD-001, restarting at 1 every day, created inside the caller's transaction. */
+/**
+ * Bill number YYMMDD-001, restarting at 1 every day, created inside the caller's transaction.
+ * Online website ke bills ka alag silsila YYMMDD-W001, taake PC aur online kabhi ek number na dein.
+ */
 async function nextBillNo(c: Tx): Promise<string> {
   const day = businessDay(await dayEnd()).replace(/-/g, "").slice(2);
+  const key = CLOUD ? `${day}W` : day;
   const n = await c.query<{ day: string; last: number }>(
     `INSERT INTO bill_counters(day, last) VALUES ($1, 1)
      ON CONFLICT (day) DO UPDATE SET last = bill_counters.last + 1
      RETURNING day, last`,
-    [day],
+    [key],
   );
-  return `${n.rows[0].day}-${String(n.rows[0].last).padStart(3, "0")}`;
+  return `${day}-${CLOUD ? "W" : ""}${String(n.rows[0].last).padStart(3, "0")}`;
 }
 
 function cleanLines(items: OrderLine[]): OrderLine[] {
@@ -127,8 +131,6 @@ async function cloudLogin(u: { id: number; name: string; username: string; role:
     throw new UserError("Wrong username or password.");
   }
   const p = toProfile(u);
-  if (p.role !== "owner" && !(["dashboard", "reports", "bills", "dues", "expenses"] as const).some((x) => can(p, x)))
-    throw new UserError("This account cannot use the online view.");
   if (g[0]) await cloudWrite("DELETE FROM cloud_logins WHERE username = $1", [key]);
   await createSession(u.id);
   return p;
@@ -164,10 +166,11 @@ export async function setupOwner(input: { restaurant: string; name: string; user
       // Saari queries ek ek kar ke chalti hain, is liye do maalik ek saath nahi ban sakte
       const n = await c.query("SELECT 1 FROM users WHERE role = 'owner'");
       if (n.rowCount) throw new UserError("The owner account already exists.");
-      const r = await c.query<{ id: number }>("INSERT INTO users(name, username, password_hash, role) VALUES ($1, $2, $3, 'owner') RETURNING id", [
+      const r = await c.query<{ id: number }>("INSERT INTO users(id, name, username, password_hash, role) VALUES ($4, $1, $2, $3, 'owner') RETURNING id", [
         input.name.trim() || "Owner",
         input.username.trim(),
         hash,
+        newId(),
       ]);
       const settings: Settings = { ...DEFAULT_SETTINGS, name: input.restaurant.trim() || DEFAULT_SETTINGS.name };
       await c.query("INSERT INTO settings(key, value) VALUES ('main', $1) ON CONFLICT (key) DO NOTHING", [JSON.stringify(settings)]);
@@ -326,13 +329,22 @@ export async function createOrder(opts: { type: Order["type"]; table: number | n
     const sub = subtotalOf(items);
     const dine = opts.type === "dine_in";
     if (dine && !opts.table) throw new UserError("Choose a table.");
-    const rows = await q(
+    // Ek table par ek order: yeh jaanch code me (database ki UNIQUE shart PC aur online me takra kar order mita deti)
+    return tx(async (c) => {
+      if (dine && (await tableBusy(c, opts.table!))) throw new UserError("This table already has an open order.");
+      const rows = (await c.query(
       `INSERT INTO orders(id, type, table_id, table_name, items, subtotal, total, peak_subtotal, created_by, created_by_name)
        VALUES ($8, $1, $2, $3, $4, $5, $5, $5, $6, $7) RETURNING ${ORDER_COLS}`,
       [dine ? "dine_in" : "takeaway", dine ? opts.table : null, dine ? opts.tableName : null, JSON.stringify(items), sub, Number(u.uid), u.name, randomUUID()],
-    );
-    return toOrder(rows[0]);
+      )).rows;
+      return toOrder(rows[0]);
+    });
   });
+}
+
+async function tableBusy(c: Tx, table: number, except = ""): Promise<boolean> {
+  const r = await c.query("SELECT 1 FROM orders WHERE table_id = $1 AND status = 'open' AND type = 'dine_in' AND id <> $2", [table, except]);
+  return r.rowCount > 0;
 }
 
 export async function setOrderItems(id: string, items: OrderLine[], approval?: Approval): Promise<Result<Order>> {
@@ -373,18 +385,21 @@ async function logEvent(
   e: { kind: "cancelled" | "reduced"; before: number; after: number; reason: string; byPin: boolean },
 ) {
   await c.query(
-    `INSERT INTO order_events(order_id, kind, printed, amount_before, amount_after, items_before, reason, by_pin, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [order.id, e.kind, !!order.billPrintedAt, e.before, e.after, JSON.stringify(order.items), e.reason, e.byPin, Number(u.uid)],
+    `INSERT INTO order_events(id, order_id, kind, printed, amount_before, amount_after, items_before, reason, by_pin, user_id)
+     VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [order.id, e.kind, !!order.billPrintedAt, e.before, e.after, JSON.stringify(order.items), e.reason, e.byPin, Number(u.uid), newId()],
   );
 }
 
 export async function moveOrderTable(id: string, table: number, tableName: string): Promise<Result<true>> {
   return run(async () => {
     await requireUser();
-    const r = await q("UPDATE orders SET table_id = $2, table_name = $3 WHERE id = $1 AND status = 'open' AND type = 'dine_in' RETURNING id", [id, table, tableName]);
-    if (!r[0]) throw new UserError("This order is no longer open (already billed or cancelled).");
-    return true as const;
+    return tx(async (c) => {
+      if (await tableBusy(c, table, id)) throw new UserError("This table already has an open order.");
+      const r = await c.query("UPDATE orders SET table_id = $2, table_name = $3 WHERE id = $1 AND status = 'open' AND type = 'dine_in' RETURNING id", [id, table, tableName]);
+      if (!r.rows[0]) throw new UserError("This order is no longer open (already billed or cancelled).");
+      return true as const;
+    });
   });
 }
 
@@ -707,12 +722,15 @@ export async function createUser(input: { name: string; username: string; passwo
     if (input.password.length < 6) throw new UserError("Password must be at least 6 characters.");
     if (!/^[a-zA-Z0-9._-]{3,30}$/.test(input.username.trim())) throw new UserError("Username must be 3-30 characters (a-z, 0-9, . _ -).");
     const hash = await bcrypt.hash(input.password, 10);
-    await q("INSERT INTO users(name, username, password_hash, role, perms) VALUES ($1, $2, $3, $4, $5)", [
+    const taken = await q("SELECT 1 FROM users WHERE lower(username) = lower($1)", [input.username.trim()]);
+    if (taken.length) throw new UserError("This username is already taken.");
+    await q("INSERT INTO users(id, name, username, password_hash, role, perms) VALUES ($6, $1, $2, $3, $4, $5)", [
       input.name.trim(),
       input.username.trim(),
       hash,
       input.role === "owner" ? "owner" : "cashier",
       JSON.stringify(input.role === "owner" ? {} : (input.perms ?? {})),
+      newId(),
     ]);
     return true as const;
   });
@@ -769,13 +787,14 @@ export async function addExpense(input: { day: string; category: string; note: s
     if (amount <= 0) throw new UserError("Enter the amount.");
     const category = String(input.category || "").trim().slice(0, 60);
     if (!category) throw new UserError("Choose a type of expense.");
-    await q("INSERT INTO expenses(day, category, note, amount, created_by, from_cash) VALUES ($1, $2, $3, $4, $5, $6)", [
+    await q("INSERT INTO expenses(id, day, category, note, amount, created_by, from_cash) VALUES ($7, $1, $2, $3, $4, $5, $6)", [
       input.day,
       category,
       String(input.note || "").trim().slice(0, 200),
       amount,
       Number(u.uid),
       input.fromCash !== false,
+      newId(),
     ]);
     return true as const;
   });
@@ -840,7 +859,7 @@ async function dueCustomer(c: Tx, input: DueCustomerInput | undefined): Promise<
     const r = await c.query("SELECT 1 FROM customers WHERE lower(name) = lower($1)", [name]);
     if (r.rowCount) throw new UserError(`A customer named ${name} already exists. Choose them from the list, or add a phone number if this is someone else.`);
   }
-  const r = await c.query<{ id: number }>("INSERT INTO customers(name, phone) VALUES ($1, $2) RETURNING id", [name, phone || null]);
+  const r = await c.query<{ id: number }>("INSERT INTO customers(id, name, phone) VALUES ($3, $1, $2) RETURNING id", [name, phone || null, newId()]);
   return Number(r.rows[0].id);
 }
 
@@ -907,12 +926,13 @@ export async function receiveDue(input: { customerId: number; amount: number; me
       if (!row) throw new UserError("Customer not found.");
       const d = toDue(row);
       if (amount > d.balance) throw new UserError(`Only Rs ${Math.max(0, d.balance).toLocaleString("en-US")} is due from ${d.name}.`);
-      await c.query("INSERT INTO due_payments(customer_id, amount, method, note, created_by) VALUES ($1, $2, $3, $4, $5)", [
+      await c.query("INSERT INTO due_payments(id, customer_id, amount, method, note, created_by) VALUES ($6, $1, $2, $3, $4, $5)", [
         d.id,
         amount,
         input.method === "online" ? "online" : "cash",
         String(input.note ?? "").trim().slice(0, 200),
         Number(u.uid),
+        newId(),
       ]);
       return true as const;
     });

@@ -7,7 +7,7 @@ import { logout, useAuth } from "./AuthProvider";
 import { SyncBadge } from "./SyncBadge";
 import { ThemeToggle } from "./ThemeToggle";
 import { VersionWatcher } from "./UpdateCard";
-import { CLOUD_PAGES, CloudBanner, NotOnline } from "./CloudBanner";
+import { CloudBanner } from "./CloudBanner";
 import { can } from "@/lib/perms";
 import type { Permission, UserProfile } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -57,8 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   const profile = state.profile;
   const cloud = !!profile.cloud;
-  const items = NAV.filter((n) => n.show(profile) && (!cloud || CLOUD_PAGES.includes(n.href)));
-  const allowed = !cloud || CLOUD_PAGES.some((p) => pathname.startsWith(p));
+  const items = NAV.filter((n) => n.show(profile));
   const sidebar = { items, pathname, profile };
 
   return (
@@ -93,7 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {!cloud && <VersionWatcher />}
       {cloud && <CloudBanner />}
-      <main>{allowed ? children : <NotOnline />}</main>
+      <main>{children}</main>
       {toast && (
         <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-red-600 px-4 py-2.5 text-white shadow-xl shadow-red-600/30 print:hidden">{toast}</div>
       )}

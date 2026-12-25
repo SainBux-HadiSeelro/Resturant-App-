@@ -83,7 +83,7 @@ export default function LoginPage() {
         </CardContent>
       </Card>
       {cloud ? (
-        <p className="fixed bottom-3 left-0 right-0 text-center text-xs text-stone-400">Online view: sales, reports, bills and dues (read only)</p>
+        <p className="fixed bottom-3 left-0 right-0 text-center text-xs text-stone-400">Online: connected to the restaurant PC through Turso Cloud</p>
       ) : (
         <Link href="/developer/" className="fixed bottom-3 right-4 text-xs text-stone-400 hover:text-stone-600 hover:underline">
           Developer

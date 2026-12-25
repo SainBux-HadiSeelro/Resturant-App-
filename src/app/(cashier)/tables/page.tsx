@@ -20,7 +20,13 @@ export default function TablesPage() {
   const { orders } = useOpenOrders();
   const now = useNow();
   const byTable = new Map<number, (typeof orders)[number]>();
-  for (const o of orders) if (o.type === "dine_in" && o.table != null) byTable.set(o.table, o);
+  // Ek table par do order: PC aur online ne ek hi waqt khole (internet band tha). Dono dikhao, koi gum na ho.
+  const extra: (typeof orders)[number][] = [];
+  for (const o of orders)
+    if (o.type === "dine_in" && o.table != null) {
+      if (byTable.has(o.table)) extra.push(o);
+      else byTable.set(o.table, o);
+    }
   const busy = settings.tables.filter((t) => byTable.has(t.id)).length;
 
   return (
@@ -47,6 +53,18 @@ export default function TablesPage() {
         </Link>
       </PageHeader>
       {settings.tables.length === 0 && <p className="text-stone-500">No tables. Add tables in Settings.</p>}
+      {extra.length > 0 && (
+        <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <b>Two orders on one table.</b> They were opened at the same time on the PC and online. Open the second one and bill it, or move it to a free table:
+          <span className="mt-2 flex flex-wrap gap-2">
+            {extra.map((o) => (
+              <Link key={o.id} href={`/order/?id=${o.id}`} className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700">
+                Table {o.tableName ?? o.table} · {rs(o.subtotal)}
+              </Link>
+            ))}
+          </span>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {settings.tables.map((t) => {
           const o = byTable.get(t.id);
