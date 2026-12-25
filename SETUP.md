@@ -45,11 +45,12 @@ Needs Turso Cloud first (above). Then, once:
 1. Sign in at https://vercel.com with GitHub (free "Hobby" plan) and choose **Add New → Project**, then import this GitHub repository.
 2. Before **Deploy**, add these Environment Variables:
    ```
-   POS_CLOUD=1
+   POS_CLOUD=1   (optional on Vercel: it switches to the online view by itself)
    TURSO_DATABASE_URL=<same as in the restaurant PC's .env>
    TURSO_AUTH_TOKEN=<same as in the restaurant PC's .env>
    APP_TZ=Asia/Karachi
    ```
+   After adding or changing a variable later, open **Deployments** and choose **Redeploy**: the website only sees variables from the time it was built.
 3. Press **Deploy**. Vercel gives a link like `https://restaurant-pos-xyz.vercel.app`. Log in with the same username and password as on the restaurant PC (owner, or staff with Dashboard, Reports, Bills, Dues or Expenses permission).
 4. On a phone, open the link in Chrome and choose **Add to Home screen / Install app**.
 

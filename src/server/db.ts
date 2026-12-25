@@ -17,7 +17,8 @@ import { connect, type Database } from "@tursodatabase/sync";
  */
 
 export const TZ = process.env.APP_TZ || "Asia/Karachi";
-export const CLOUD = process.env.POS_CLOUD === "1";
+/** Online website: POS_CLOUD=1, ya Vercel par khud (Vercel apna VERCEL=1 deta hai; wahan PC wali data file ban hi nahi sakti) */
+export const CLOUD = ["1", "true", "yes"].includes(String(process.env.POS_CLOUD ?? "").trim().toLowerCase()) || process.env.VERCEL === "1";
 export class ReadOnlyError extends Error {
   constructor() {
     super("This is the online view: changes can only be made on the restaurant PC.");
